@@ -38,6 +38,14 @@ def test_clean_invoice_is_booked_to_erp(document: Path) -> None:
     assert booked.total == Decimal("4410")
 
 
+def test_booked_result_includes_extracted_fields(document: Path) -> None:
+    result = make_pipeline(FakeModel([raw_output()]), InMemoryErp()).submit(document)
+
+    assert isinstance(result, Booked)
+    assert result.extraction.invoice.invoice_number == "AB12345678"
+    assert result.extraction.invoice.total == 4410
+
+
 @pytest.mark.parametrize(
     ("output", "reason"),
     [
