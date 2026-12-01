@@ -6,6 +6,7 @@ from typing import Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command
 from pydantic import BaseModel
 
 from doclens.extraction.extract import ExtractionError
@@ -71,14 +72,17 @@ def _build_graph(extractor: Extractor, erp: Erp) -> CompiledStateGraph[_State]:
         invoice = extraction.invoice.to_invoice()
         return {"invoice": invoice, "violations": check_invoice(invoice)}
 
-    def decide(state: _State) -> _State:
-        return {"decision": decide_review(state["extraction"], state["violations"])}
+    # 回傳型別列出可能的下一步，LangGraph 靠它畫出分支。"__end__" 就是 END 的值，
+    # 直接寫字串 mypy 才能對上 Literal（END 的型別是 str）。
+    def decide(state: _State) -> Command[Literal["book", "__end__"]]:
+        decision = decide_review(state["extraction"], state["violations"])
+        return Command(
+            update={"decision": decision},
+            goto="__end__" if decision.needs_review else "book",
+        )
 
     def book(state: _State) -> _State:
         return {"erp_id": erp.book_invoice(state["invoice"])}
-
-    def route(state: _State) -> str:
-        return END if state["decision"].needs_review else "book"
 
     graph = StateGraph(_State)
     graph.add_node("extract", extract)
@@ -88,6 +92,5 @@ def _build_graph(extractor: Extractor, erp: Erp) -> CompiledStateGraph[_State]:
     graph.add_edge(START, "extract")
     graph.add_edge("extract", "check")
     graph.add_edge("check", "decide")
-    graph.add_conditional_edges("decide", route, ["book", END])
     graph.add_edge("book", END)
     return graph.compile()
