@@ -9,7 +9,7 @@ class Erp(Protocol):
     def book_invoice(self, invoice: Invoice) -> str: ...
 
 
-class InMemoryErp:
+class InMemoryErp(Erp):
     """存在記憶體的 ERP，測試時可以直接檢查寫入了什麼。"""
 
     def __init__(self) -> None:
