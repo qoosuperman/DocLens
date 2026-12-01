@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from doclens.extraction.extract import ExtractionError
 from doclens.extraction.schema import ExtractionResult
-from doclens.pipeline.decision import ReviewDecision, ReviewReason, Route, decide_review
+from doclens.pipeline.decision import ReviewDecision, ReviewReason, decide_review
 from doclens.pipeline.erp import Erp
 from doclens.schemas.invoice import Invoice
 from doclens.validation.rules import RuleViolation, check_invoice
@@ -19,8 +19,8 @@ from doclens.validation.rules import RuleViolation, check_invoice
 Extractor = Callable[[Path], ExtractionResult]
 
 
-class Posted(BaseModel):
-    status: Literal["posted"] = "posted"
+class Booked(BaseModel):
+    status: Literal["booked"] = "booked"
     erp_id: str
 
 
@@ -44,7 +44,7 @@ class Pipeline:
     def __init__(self, *, extractor: Extractor, erp: Erp) -> None:
         self._graph = _build_graph(extractor, erp)
 
-    def submit(self, document: Path) -> Posted | NeedsReview:
+    def submit(self, document: Path) -> Booked | NeedsReview:
         """擷取重試到上限仍失敗時送審，不丟例外。
 
         擷取器丟出的其他例外原樣丟出：不支援的檔案格式（`ValueError`）、OpenAI API 錯誤
@@ -52,8 +52,8 @@ class Pipeline:
         """
         state = self._graph.invoke({"document": document})
         decision = state["decision"]
-        if decision.route is Route.POST:
-            return Posted(erp_id=state["erp_id"])
+        if not decision.needs_review:
+            return Booked(erp_id=state["erp_id"])
         return NeedsReview(extraction=state["extraction"], reasons=decision.reasons)
 
 
@@ -74,20 +74,20 @@ def _build_graph(extractor: Extractor, erp: Erp) -> CompiledStateGraph[_State]:
     def decide(state: _State) -> _State:
         return {"decision": decide_review(state["extraction"], state["violations"])}
 
-    def post(state: _State) -> _State:
-        return {"erp_id": erp.post_invoice(state["invoice"])}
+    def book(state: _State) -> _State:
+        return {"erp_id": erp.book_invoice(state["invoice"])}
 
     def route(state: _State) -> str:
-        return "post" if state["decision"].route is Route.POST else END
+        return END if state["decision"].needs_review else "book"
 
     graph = StateGraph(_State)
     graph.add_node("extract", extract)
     graph.add_node("check", check)
     graph.add_node("decide", decide)
-    graph.add_node("post", post)
+    graph.add_node("book", book)
     graph.add_edge(START, "extract")
     graph.add_edge("extract", "check")
     graph.add_edge("check", "decide")
-    graph.add_conditional_edges("decide", route, ["post", END])
-    graph.add_edge("post", END)
+    graph.add_conditional_edges("decide", route, ["book", END])
+    graph.add_edge("book", END)
     return graph.compile()

@@ -1,7 +1,7 @@
 from fakes import raw_output
 
 from doclens.extraction.schema import ExtractionResult
-from doclens.pipeline.decision import ReviewReasonCode, Route, decide_review
+from doclens.pipeline.decision import ReviewReasonCode, decide_review
 from doclens.validation.rules import RuleViolation
 
 
@@ -16,10 +16,10 @@ def extraction(
     )
 
 
-def test_clean_extraction_without_violations_is_posted() -> None:
+def test_clean_extraction_without_violations_is_booked() -> None:
     decision = decide_review(extraction(), [])
 
-    assert decision.route is Route.POST
+    assert decision.needs_review is False
     assert decision.reasons == []
 
 
@@ -31,7 +31,7 @@ def test_rule_violations_are_sent_to_review() -> None:
 
     decision = decide_review(extraction(), violations)
 
-    assert decision.route is Route.REVIEW
+    assert decision.needs_review is True
     [reason] = decision.reasons
     assert reason.code is ReviewReasonCode.RULE_VIOLATION
     assert "總計 9999" in reason.detail
@@ -41,7 +41,7 @@ def test_rule_violations_are_sent_to_review() -> None:
 def test_unreadable_fields_are_sent_to_review() -> None:
     decision = decide_review(extraction(unreadable_fields=["seller_tax_id", "total"]), [])
 
-    assert decision.route is Route.REVIEW
+    assert decision.needs_review is True
     [reason] = decision.reasons
     assert reason.code is ReviewReasonCode.UNREADABLE_FIELDS
     assert "seller_tax_id" in reason.detail
@@ -51,14 +51,14 @@ def test_unreadable_fields_are_sent_to_review() -> None:
 def test_detected_instruction_text_is_sent_to_review() -> None:
     decision = decide_review(extraction(instruction_text_detected=True), [])
 
-    assert decision.route is Route.REVIEW
+    assert decision.needs_review is True
     assert [reason.code for reason in decision.reasons] == [ReviewReasonCode.PROMPT_INJECTION]
 
 
 def test_failed_extraction_is_sent_to_review() -> None:
     decision = decide_review(None, [])
 
-    assert decision.route is Route.REVIEW
+    assert decision.needs_review is True
     assert [reason.code for reason in decision.reasons] == [ReviewReasonCode.EXTRACTION_FAILED]
 
 
@@ -69,7 +69,7 @@ def test_every_matching_condition_is_listed_as_a_reason() -> None:
         extraction(unreadable_fields=["total"], instruction_text_detected=True), violations
     )
 
-    assert decision.route is Route.REVIEW
+    assert decision.needs_review is True
     assert {reason.code for reason in decision.reasons} == {
         ReviewReasonCode.RULE_VIOLATION,
         ReviewReasonCode.UNREADABLE_FIELDS,

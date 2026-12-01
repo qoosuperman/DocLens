@@ -8,7 +8,7 @@ from doclens.extraction.extract import extract_invoice
 from doclens.extraction.schema import ExtractionResult
 from doclens.pipeline.decision import ReviewReasonCode
 from doclens.pipeline.erp import InMemoryErp
-from doclens.pipeline.graph import NeedsReview, Pipeline, Posted
+from doclens.pipeline.graph import Booked, NeedsReview, Pipeline
 
 
 def make_pipeline(fake: FakeModel, erp: InMemoryErp) -> Pipeline:
@@ -27,15 +27,15 @@ def document(tmp_path: Path) -> Path:
     return path
 
 
-def test_clean_invoice_is_posted_to_erp(document: Path) -> None:
+def test_clean_invoice_is_booked_to_erp(document: Path) -> None:
     erp = InMemoryErp()
 
     result = make_pipeline(FakeModel([raw_output()]), erp).submit(document)
 
-    assert isinstance(result, Posted)
-    posted = erp.invoices[result.erp_id]
-    assert posted.invoice_number == "AB12345678"
-    assert posted.total == Decimal("4410")
+    assert isinstance(result, Booked)
+    booked = erp.invoices[result.erp_id]
+    assert booked.invoice_number == "AB12345678"
+    assert booked.total == Decimal("4410")
 
 
 @pytest.mark.parametrize(
@@ -53,7 +53,7 @@ def test_clean_invoice_is_posted_to_erp(document: Path) -> None:
     ],
     ids=["rule-violation", "unreadable-fields", "instruction-text"],
 )
-def test_each_review_reason_sends_invoice_to_review_without_posting(
+def test_each_review_reason_sends_invoice_to_review_without_booking(
     document: Path, output: str, reason: ReviewReasonCode
 ) -> None:
     erp = InMemoryErp()
@@ -66,7 +66,7 @@ def test_each_review_reason_sends_invoice_to_review_without_posting(
     assert erp.invoices == {}
 
 
-def test_failed_extraction_is_sent_to_review_without_posting(document: Path) -> None:
+def test_failed_extraction_is_sent_to_review_without_booking(document: Path) -> None:
     # 擷取 3 次（重試 2 次）都輸出民國年日期，格式驗證失敗。
     fake = FakeModel([raw_output(invoice_date="0115-11-01")] * 3)
     erp = InMemoryErp()

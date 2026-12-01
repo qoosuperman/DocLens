@@ -6,7 +6,7 @@ from doclens.schemas.invoice import Invoice
 
 
 class Erp(Protocol):
-    def post_invoice(self, invoice: Invoice) -> str: ...
+    def book_invoice(self, invoice: Invoice) -> str: ...
 
 
 class InMemoryErp:
@@ -15,7 +15,7 @@ class InMemoryErp:
     def __init__(self) -> None:
         self.invoices: dict[str, Invoice] = {}
 
-    def post_invoice(self, invoice: Invoice) -> str:
+    def book_invoice(self, invoice: Invoice) -> str:
         erp_id = f"ERP-{len(self.invoices) + 1:06d}"
         self.invoices[erp_id] = invoice
         return erp_id

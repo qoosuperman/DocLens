@@ -11,11 +11,6 @@ from doclens.extraction.schema import ExtractionResult
 from doclens.validation.rules import RuleViolation
 
 
-class Route(StrEnum):
-    POST = "post"
-    REVIEW = "review"
-
-
 class ReviewReasonCode(StrEnum):
     EXTRACTION_FAILED = "extraction_failed"
     RULE_VIOLATION = "rule_violation"
@@ -29,8 +24,12 @@ class ReviewReason(BaseModel):
 
 
 class ReviewDecision(BaseModel):
-    route: Route
     reasons: list[ReviewReason]
+
+    @property
+    def needs_review(self) -> bool:
+        """任一原因成立就送審；沒有原因就直接入帳。"""
+        return bool(self.reasons)
 
 
 def decide_review(
@@ -65,4 +64,4 @@ def decide_review(
                 code=ReviewReasonCode.PROMPT_INJECTION, detail="單據上有對 AI 下指令的文字"
             )
         )
-    return ReviewDecision(route=Route.REVIEW if reasons else Route.POST, reasons=reasons)
+    return ReviewDecision(reasons=reasons)
