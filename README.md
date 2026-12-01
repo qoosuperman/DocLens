@@ -50,3 +50,14 @@ poetry run python -m doclens.extraction data/synthetic/<id>.png
 | --- | --- | --- |
 | `OPENAI_MODEL` | `gpt-4o-mini` | 擷取用的模型 |
 | `EXTRACTION_MAX_RETRIES` | 2 | 輸出格式驗證失敗時，把錯誤回饋給模型重問的次數；用完仍失敗會丟出 `ExtractionError` |
+
+## 處理流程
+
+對一張發票圖片跑完整個流程：擷取 → 規則檢核 → 送審判斷 → 寫入 ERP，印出結果。設定同「擷取」。
+
+```bash
+poetry run python -m doclens.pipeline data/synthetic/<id>.png
+```
+
+- 沒有疑慮：`{"status": "posted", "erp_id": ...}`。目前只有 in-memory ERP，入帳結果不會保存。
+- 需要審核：`{"status": "needs_review", "extraction": ..., "reasons": [...]}`。符合任一條就送審：擷取重試到上限仍失敗（`extraction_failed`）、規則違規（`rule_violation`）、有看不清楚的欄位（`unreadable_fields`）、偵測到指令文字（`prompt_injection`）。人工審核尚未實作，流程到這裡結束。
