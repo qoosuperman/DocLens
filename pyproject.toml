@@ -13,6 +13,7 @@ pydantic-settings = "^2.6"
 pillow = "^13.0.0"
 instructor = "^1.17.0"
 openai = "^3.3"
+langgraph = "^1.2.24"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3"
