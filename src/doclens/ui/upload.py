@@ -20,7 +20,7 @@ from doclens.pipeline.graph import Booked, NeedsReview, Pipeline
 # Streamlit 每次互動都會重跑整支 script；快取起來，整個 server 共用同一條流程與 ERP。
 # 參數用基本型別，st.cache_resource 用它們當快取鍵。
 @st.cache_resource
-def _pipeline(api_key: str, model: str, max_retries: int) -> Pipeline:
+def _cached_pipeline(api_key: str, model: str, max_retries: int) -> Pipeline:
     extractor = partial(
         extract_invoice,
         client=openai.OpenAI(api_key=api_key),
@@ -89,7 +89,7 @@ def main() -> None:
     # 同一個上傳檔只送出一次，避免重跑時重複呼叫 OpenAI 與重複入帳。
     results: dict[str, Booked | NeedsReview] = st.session_state.setdefault("results", {})
     if uploaded.file_id not in results:
-        pipeline = _pipeline(
+        pipeline = _cached_pipeline(
             settings.openai_api_key, settings.openai_model, settings.extraction_max_retries
         )
         try:
