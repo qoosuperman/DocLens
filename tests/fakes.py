@@ -48,7 +48,7 @@ class FakeModel:
 def raw_output(
     *,
     unreadable_fields: list[str] | None = None,
-    instruction_text_detected: bool = True,
+    instruction_text_detected: bool = False,
     **invoice_overrides: Any,
 ) -> str:
     invoice: dict[str, Any] = {
@@ -68,9 +68,7 @@ def raw_output(
     return json.dumps(
         {
             "invoice": invoice,
-            "unreadable_fields": (
-                ["line_items[1].amount"] if unreadable_fields is None else unreadable_fields
-            ),
+            "unreadable_fields": unreadable_fields or [],
             "instruction_text_detected": instruction_text_detected,
         },
         ensure_ascii=False,

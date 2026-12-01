@@ -20,7 +20,9 @@ def image(tmp_path: Path) -> Path:
 
 
 def test_extraction_converts_to_invoice(image: Path) -> None:
-    fake = FakeModel([raw_output()])
+    fake = FakeModel(
+        [raw_output(unreadable_fields=["line_items[1].amount"], instruction_text_detected=True)]
+    )
 
     result = extract_invoice(image, fake.client(), model="gpt-4o-mini", max_retries=2)
 

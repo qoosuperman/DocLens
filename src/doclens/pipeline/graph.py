@@ -45,6 +45,11 @@ class Pipeline:
         self._graph = _build_graph(extractor, erp)
 
     def submit(self, document: Path) -> Posted | NeedsReview:
+        """擷取重試到上限仍失敗時送審，不丟例外。
+
+        擷取器丟出的其他例外原樣丟出：不支援的檔案格式（`ValueError`）、OpenAI API 錯誤
+        （`openai.APIError`）。
+        """
         state = self._graph.invoke({"document": document})
         decision = state["decision"]
         if decision.route is Route.POST:

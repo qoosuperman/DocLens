@@ -10,7 +10,7 @@ def extraction(
 ) -> ExtractionResult:
     return ExtractionResult.model_validate_json(
         raw_output(
-            unreadable_fields=unreadable_fields or [],
+            unreadable_fields=unreadable_fields,
             instruction_text_detected=instruction_text_detected,
         )
     )
