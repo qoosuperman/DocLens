@@ -25,12 +25,12 @@ class Backoff:
 
         非暫時性錯誤不重試，直接丟出。
         """
-        retry = 0
+        retries = 0
         while True:
             try:
                 return operation()
             except Exception as error:
-                if retry == self.max_retries or not is_transient(error):
+                if retries == self.max_retries or not is_transient(error):
                     raise
-            self.sleep(self.base_delay * 2**retry * random.uniform(0.75, 1.25))
-            retry += 1
+            self.sleep(self.base_delay * 2**retries * random.uniform(0.75, 1.25))
+            retries += 1

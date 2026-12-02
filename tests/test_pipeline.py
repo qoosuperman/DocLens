@@ -2,6 +2,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import httpx2
+import openai
 import pytest
 from fakes import FakeModel, raw_output
 
@@ -95,14 +96,21 @@ def test_failed_extraction_is_sent_to_review_without_booking(document: Path) -> 
     assert len(fake.requests) == 3
 
 
-TRANSIENT_OPENAI_ERRORS = pytest.mark.parametrize(
+each_transient_openai_error = pytest.mark.parametrize(
     "error",
-    [429, 500, 503, httpx2.ReadTimeout("fake timeout")],
-    ids=["rate-limit", "server-error", "unavailable", "timeout"],
+    [
+        429,
+        500,
+        503,
+        408,
+        httpx2.ReadTimeout("fake timeout"),
+        httpx2.ConnectError("fake connection reset"),
+    ],
+    ids=["rate-limit", "server-error", "unavailable", "request-timeout", "timeout", "connection"],
 )
 
 
-@TRANSIENT_OPENAI_ERRORS
+@each_transient_openai_error
 def test_transient_openai_errors_are_retried_with_backoff_then_booked(
     document: Path, error: int | Exception
 ) -> None:
@@ -122,7 +130,7 @@ def test_transient_openai_errors_are_retried_with_backoff_then_booked(
     assert 3 <= sleeps[2] <= 5
 
 
-@TRANSIENT_OPENAI_ERRORS
+@each_transient_openai_error
 def test_exhausted_openai_retries_send_invoice_to_review_without_booking(
     document: Path, error: int | Exception
 ) -> None:
@@ -138,16 +146,38 @@ def test_exhausted_openai_retries_send_invoice_to_review_without_booking(
     assert len(fake.requests) == 4
 
 
+@pytest.mark.parametrize(
+    ("status_code", "error"),
+    [(400, openai.BadRequestError), (401, openai.AuthenticationError)],
+)
+def test_non_transient_openai_error_is_raised_without_retry_or_booking(
+    document: Path, status_code: int, error: type[openai.APIError]
+) -> None:
+    fake = FakeModel([status_code, raw_output()])
+    erp = InMemoryErp()
+    sleeps: list[float] = []
+
+    with pytest.raises(error):
+        make_pipeline(fake, erp, sleeps).submit(document)
+
+    assert len(fake.requests) == 1
+    assert sleeps == []
+    assert erp.invoices == {}
+
+
 def test_transient_retries_are_counted_separately_from_format_retries(document: Path) -> None:
     # 第一次呼叫用掉 3 次退避重試後輸出格式錯誤，之後仍有 2 次格式驗證的重問。
     invalid = raw_output(invoice_date="0115-11-01")
     fake = FakeModel([429, 429, 429, invalid, invalid, raw_output()])
     erp = InMemoryErp()
+    sleeps: list[float] = []
 
-    result = make_pipeline(fake, erp).submit(document)
+    result = make_pipeline(fake, erp, sleeps).submit(document)
 
     assert isinstance(result, Booked)
     assert len(fake.requests) == 6
+    # 只有 429 會退避等待；格式驗證的重問不等待。
+    assert len(sleeps) == 3
 
 
 class FlakyErp(InMemoryErp):

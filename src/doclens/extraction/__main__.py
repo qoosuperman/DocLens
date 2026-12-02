@@ -8,7 +8,6 @@ import openai
 
 from doclens.config import Settings
 from doclens.extraction.extract import ExtractionError, extract_invoice
-from doclens.retry import Backoff
 
 
 def main() -> None:
@@ -29,9 +28,7 @@ def main() -> None:
             client,
             model=settings.openai_model,
             max_retries=settings.extraction_max_retries,
-            backoff=Backoff(
-                max_retries=settings.backoff_max_retries, base_delay=settings.backoff_base_delay
-            ),
+            backoff=settings.backoff(),
         )
     except ValueError as error:
         parser.error(str(error))

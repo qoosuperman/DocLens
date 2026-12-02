@@ -50,7 +50,7 @@ poetry run python -m doclens.extraction data/synthetic/<id>.png
 | --- | --- | --- |
 | `OPENAI_MODEL` | `gpt-4o-mini` | 擷取用的模型 |
 | `EXTRACTION_MAX_RETRIES` | 2 | 輸出格式驗證失敗時，把錯誤回饋給模型重問的次數；用完仍失敗會丟出 `ExtractionError` |
-| `BACKOFF_MAX_RETRIES` | 3 | OpenAI 與 ERP 遇到暫時性錯誤（429、5xx、逾時）時退避重試的次數，跟格式驗證的重試分開計算；OpenAI 用完仍失敗也會丟出 `ExtractionError` |
+| `BACKOFF_MAX_RETRIES` | 3 | OpenAI 與 ERP 遇到暫時性錯誤（429、5xx、逾時；OpenAI 另含連線錯誤）時退避重試的次數，跟格式驗證的重試分開計算；OpenAI 用完仍失敗也會丟出 `ExtractionError` |
 | `BACKOFF_BASE_DELAY` | 1.0 | 退避重試的基本間隔（秒），之後每次加倍並加上 ±25% 的隨機抖動，預設約 1、2、4 秒 |
 
 ## 處理流程

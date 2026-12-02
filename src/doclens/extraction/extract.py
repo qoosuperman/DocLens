@@ -35,7 +35,7 @@ def extract_invoice(
     max_retries: int,
     backoff: Backoff,
 ) -> ExtractionResult:
-    """`max_retries` 是格式驗證失敗時重問模型的次數；OpenAI 暫時性錯誤（429、5xx、逾時）
+    """`max_retries` 是格式驗證失敗時重問模型的次數；OpenAI 暫時性錯誤（429、5xx、逾時、連線錯誤）
     另外由 `backoff` 退避重試，兩者分開計算。
     """
     media_type = _MEDIA_TYPES.get(image.suffix.lower())
@@ -98,6 +98,9 @@ def _structured_client(client: openai.OpenAI, backoff: Backoff) -> instructor.In
 
 
 def _is_transient(error: Exception) -> bool:
-    return isinstance(
-        error, openai.RateLimitError | openai.InternalServerError | openai.APITimeoutError
+    """429、5xx、逾時（含 408）與連線錯誤。"""
+    if isinstance(error, openai.APIConnectionError):  # 包含 `APITimeoutError`
+        return True
+    return isinstance(error, openai.APIStatusError) and (
+        error.status_code in (408, 429) or error.status_code >= 500
     )
