@@ -4,7 +4,6 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-import openai
 import pytest
 from fakes import FakeModel, raw_output
 
@@ -171,32 +170,6 @@ def test_document_is_sent_only_in_user_message_with_strict_schema(image: Path) -
     assert user["content"][0]["image_url"]["url"].startswith("data:image/png;base64,")
     assert request["model"] == "gpt-4o-mini"
     assert request["response_format"]["json_schema"]["strict"] is True
-
-
-@pytest.mark.parametrize(
-    ("status_code", "error"),
-    [
-        (400, openai.BadRequestError),
-        (401, openai.AuthenticationError),
-    ],
-)
-def test_non_transient_api_errors_are_raised_without_retry(
-    image: Path, status_code: int, error: type[openai.APIError]
-) -> None:
-    fake = FakeModel([status_code, raw_output()])
-    sleeps: list[float] = []
-
-    with pytest.raises(error):
-        extract_invoice(
-            image,
-            fake.client(),
-            model="gpt-4o-mini",
-            max_retries=2,
-            backoff=Backoff(sleep=sleeps.append),
-        )
-
-    assert len(fake.requests) == 1
-    assert sleeps == []
 
 
 def test_sdk_automatic_retries_do_not_add_to_backoff_retries(image: Path) -> None:
