@@ -56,7 +56,7 @@ class NeedsReview(BaseModel):
 
 
 class BookingFailed(BaseModel):
-    """ERP 暫時性錯誤重試用盡，發票沒有入帳。"""
+    """發票沒有入帳：ERP 暫時性錯誤重試用盡，或審核核准後寫入 ERP 失敗。"""
 
     status: Literal["booking_failed"] = "booking_failed"
     # 擷取失敗、由審核人員填入發票後核准時為 None。
@@ -133,7 +133,7 @@ class Pipeline:
         （`openai.APIError`）、ERP 非暫時性的錯誤。
         """
         review_id = uuid.uuid4().hex
-        state = self._graph.invoke({"document": document}, _config(review_id))
+        state = self._graph.invoke({"document": document}, _thread_config(review_id))
         decision = state["decision"]
         if decision.needs_review:
             return _needs_review(review_id, state)
@@ -146,12 +146,13 @@ class Pipeline:
     ) -> Booked | BookingFailed | Rejected:
         """從送審時暫停的地方接續流程。
 
-        核准後寫入 ERP 的暫時性錯誤重試用盡時回傳 `BookingFailed`，單據回到待審核，不留審核紀錄。
+        核准後寫入 ERP 失敗（暫時性錯誤重試用盡，或非暫時性錯誤）時回傳 `BookingFailed`，
+        單據回到待審核，不留審核紀錄。
         核准時重新檢核規則。以下情況丟出 `InvalidReviewDecisionError`，單據維持待審核：
         修正後仍有違規卻沒附理由；擷取失敗卻沒附發票。審核 ID 不存在或已審核過時丟出
         `ReviewNotFoundError`。
         """
-        config = _config(review_id)
+        config = _thread_config(review_id)
         snapshot = self._graph.get_state(config)
         if not snapshot.interrupts:
             raise ReviewNotFoundError(review_id)
@@ -195,7 +196,7 @@ class Pipeline:
             created_at = checkpoint.checkpoint["ts"]
             submitted_at[review_id] = min(created_at, submitted_at.get(review_id, created_at))
         snapshots = [
-            self._graph.get_state(_config(review_id))
+            self._graph.get_state(_thread_config(review_id))
             for review_id in sorted(submitted_at, key=submitted_at.__getitem__)
         ]
         return [
@@ -206,7 +207,7 @@ class Pipeline:
 
 
 # 每次送出用一條獨立的 thread，thread ID 就是審核 ID。
-def _config(review_id: str) -> RunnableConfig:
+def _thread_config(review_id: str) -> RunnableConfig:
     return {"configurable": {"thread_id": review_id}}
 
 
@@ -263,7 +264,8 @@ def _build_graph(
         review_log.add(state["review"])
         return {}
 
-    # 經過審核的單據（state 有 "review"）入帳成功才寫紀錄；失敗就回到待審核。
+    # 經過審核的單據（state 有 "review"）入帳成功才寫紀錄；任何寫入失敗都回到待審核，
+    # 不讓審核過的單據卡在流程中間。直接入帳時，非暫時性錯誤照舊原樣丟出。
     # "__end__" 就是 END 的值，直接寫字串 mypy 才能對上 Literal（END 的型別是 str）。
     def book(state: _State) -> Command[Literal["record_review", "await_review", "__end__"]]:
         reviewed = "review" in state
@@ -273,7 +275,9 @@ def _build_graph(
                 lambda: erp.book_invoice(invoice),
                 is_transient=lambda error: isinstance(error, TransientErpError),
             )
-        except TransientErpError as error:
+        except Exception as error:
+            if not reviewed and not isinstance(error, TransientErpError):
+                raise
             return Command(
                 update={"booking_error": str(error)},
                 goto="await_review" if reviewed else "__end__",

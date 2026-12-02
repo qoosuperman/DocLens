@@ -536,3 +536,25 @@ def test_invoice_back_to_pending_after_failed_booking_keeps_its_place(document: 
         first.review_id,
         second.review_id,
     ]
+
+
+def test_approved_invoice_returns_to_pending_on_non_transient_erp_error(document: Path) -> None:
+    erp = FlakyErp([ValueError("ERP 拒絕這張發票")])
+    review_log = InMemoryReviewLog()
+    pipeline = make_pipeline(
+        FakeModel([raw_output(unreadable_fields=["tax"])]), erp, None, review_log
+    )
+    pending = submit_for_review(pipeline, document)
+
+    failed = pipeline.resolve_review(pending.review_id, Approve(reviewer="王小明"))
+
+    assert isinstance(failed, BookingFailed)
+    assert "ERP 拒絕" in failed.error
+    assert erp.attempts == 1
+    assert review_log.get(pending.review_id) is None
+    assert [review.review_id for review in pipeline.pending_reviews()] == [pending.review_id]
+
+    booked = pipeline.resolve_review(pending.review_id, Approve(reviewer="王小明"))
+
+    assert isinstance(booked, Booked)
+    assert erp.invoices == {booked.erp_id: extracted_invoice(pending)}
