@@ -5,8 +5,14 @@ from typing import Protocol
 from doclens.schemas.invoice import Invoice
 
 
+class TransientErpError(Exception):
+    """ERP 暫時無法服務（例如 429、5xx、逾時），稍後重試可能成功。"""
+
+
 class Erp(Protocol):
-    def book_invoice(self, invoice: Invoice) -> str: ...
+    def book_invoice(self, invoice: Invoice) -> str:
+        """暫時性錯誤丟出 `TransientErpError`，由流程退避重試；其他錯誤不重試。"""
+        ...
 
 
 class InMemoryErp(Erp):

@@ -4,12 +4,15 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-import openai
 import pytest
 from fakes import FakeModel, raw_output
 
 from doclens.extraction.extract import ExtractionError, extract_invoice
+from doclens.retry import Backoff
 from doclens.schemas.invoice import Invoice, LineItem
+
+# 退避重試不真的等待。
+NO_WAIT = Backoff(sleep=lambda _: None)
 
 
 @pytest.fixture
@@ -24,7 +27,9 @@ def test_extraction_converts_to_invoice(image: Path) -> None:
         [raw_output(unreadable_fields=["line_items[1].amount"], instruction_text_detected=True)]
     )
 
-    result = extract_invoice(image, fake.client(), model="gpt-4o-mini", max_retries=2)
+    result = extract_invoice(
+        image, fake.client(), model="gpt-4o-mini", max_retries=2, backoff=NO_WAIT
+    )
 
     assert result.unreadable_fields == ["line_items[1].amount"]
     assert result.instruction_text_detected is True
@@ -75,7 +80,9 @@ def test_invalid_output_is_fed_back_and_retried(
 ) -> None:
     fake = FakeModel([raw_output(**invalid), raw_output()])
 
-    result = extract_invoice(image, fake.client(), model="gpt-4o-mini", max_retries=2)
+    result = extract_invoice(
+        image, fake.client(), model="gpt-4o-mini", max_retries=2, backoff=NO_WAIT
+    )
 
     assert result.invoice.invoice_date == date(2026, 11, 1)
     assert len(fake.requests) == 2
@@ -88,7 +95,9 @@ def test_business_rule_violations_are_not_retried(image: Path) -> None:
     # 總計對不上（4200 + 210 ≠ 9999）是業務規則問題，照單據回傳，留給規則檢查。
     fake = FakeModel([raw_output(total=9999)])
 
-    result = extract_invoice(image, fake.client(), model="gpt-4o-mini", max_retries=2)
+    result = extract_invoice(
+        image, fake.client(), model="gpt-4o-mini", max_retries=2, backoff=NO_WAIT
+    )
 
     assert len(fake.requests) == 1
     assert result.invoice.to_invoice().total == Decimal("9999")
@@ -109,7 +118,7 @@ def test_non_integer_amounts_convert_to_exact_decimals(image: Path) -> None:
     )
 
     invoice = extract_invoice(
-        image, fake.client(), model="gpt-4o-mini", max_retries=2
+        image, fake.client(), model="gpt-4o-mini", max_retries=2, backoff=NO_WAIT
     ).invoice.to_invoice()
 
     item = invoice.line_items[0]
@@ -131,7 +140,7 @@ def test_unsupported_image_format_is_rejected_before_calling_the_model(tmp_path:
     fake = FakeModel([raw_output()])
 
     with pytest.raises(ValueError, match="不支援的圖片格式"):
-        extract_invoice(image, fake.client(), model="gpt-4o-mini", max_retries=2)
+        extract_invoice(image, fake.client(), model="gpt-4o-mini", max_retries=2, backoff=NO_WAIT)
 
     assert fake.requests == []
 
@@ -141,7 +150,9 @@ def test_raises_after_max_retries(image: Path, max_retries: int) -> None:
     fake = FakeModel([raw_output(invoice_date="0115-11-01")] * (max_retries + 1))
 
     with pytest.raises(ExtractionError):
-        extract_invoice(image, fake.client(), model="gpt-4o-mini", max_retries=max_retries)
+        extract_invoice(
+            image, fake.client(), model="gpt-4o-mini", max_retries=max_retries, backoff=NO_WAIT
+        )
 
     assert len(fake.requests) == max_retries + 1
 
@@ -149,7 +160,7 @@ def test_raises_after_max_retries(image: Path, max_retries: int) -> None:
 def test_document_is_sent_only_in_user_message_with_strict_schema(image: Path) -> None:
     fake = FakeModel([raw_output()])
 
-    extract_invoice(image, fake.client(), model="gpt-4o-mini", max_retries=2)
+    extract_invoice(image, fake.client(), model="gpt-4o-mini", max_retries=2, backoff=NO_WAIT)
 
     request = fake.requests[0]
     system, user = request["messages"]
@@ -161,20 +172,50 @@ def test_document_is_sent_only_in_user_message_with_strict_schema(image: Path) -
     assert request["response_format"]["json_schema"]["strict"] is True
 
 
-@pytest.mark.parametrize(
-    ("status_code", "error"),
-    [
-        (401, openai.AuthenticationError),
-        (429, openai.RateLimitError),
-        (500, openai.InternalServerError),
-    ],
-)
-def test_api_errors_are_not_reported_as_validation_failures(
-    image: Path, status_code: int, error: type[openai.APIError]
-) -> None:
-    fake = FakeModel([], status_code=status_code)
+def test_sdk_automatic_retries_do_not_add_to_backoff_retries(image: Path) -> None:
+    # 正式環境的 client 沿用 SDK 預設的自動重試；擷取仍只照 `backoff` 重試 3 次。
+    fake = FakeModel([429] * 4)
 
-    with pytest.raises(error):
-        extract_invoice(image, fake.client(), model="gpt-4o-mini", max_retries=2)
+    with pytest.raises(ExtractionError, match="OpenAI 暫時無法服務"):
+        extract_invoice(
+            image,
+            fake.client(max_retries=2),
+            model="gpt-4o-mini",
+            max_retries=2,
+            backoff=NO_WAIT,
+        )
+
+    assert len(fake.requests) == 4
+
+
+def test_backoff_retries_and_delay_are_configurable(image: Path) -> None:
+    fake = FakeModel([503, 503])
+    sleeps: list[float] = []
+
+    with pytest.raises(ExtractionError):
+        extract_invoice(
+            image,
+            fake.client(),
+            model="gpt-4o-mini",
+            max_retries=2,
+            backoff=Backoff(max_retries=1, base_delay=10, sleep=sleeps.append),
+        )
+
+    assert len(fake.requests) == 2
+    assert len(sleeps) == 1
+    assert 5 <= sleeps[0] <= 15
+
+
+def test_negative_backoff_retries_do_not_retry_forever(image: Path) -> None:
+    fake = FakeModel([503] * 5)
+
+    with pytest.raises(ExtractionError):
+        extract_invoice(
+            image,
+            fake.client(),
+            model="gpt-4o-mini",
+            max_retries=2,
+            backoff=Backoff(max_retries=-1, sleep=lambda _: None),
+        )
 
     assert len(fake.requests) == 1

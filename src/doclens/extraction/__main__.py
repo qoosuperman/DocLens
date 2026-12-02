@@ -28,6 +28,7 @@ def main() -> None:
             client,
             model=settings.openai_model,
             max_retries=settings.extraction_max_retries,
+            backoff=settings.backoff(),
         )
     except ValueError as error:
         parser.error(str(error))

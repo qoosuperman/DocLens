@@ -26,14 +26,16 @@ def main() -> None:
         parser.error(f"找不到檔案 {args.image}")
 
     client = openai.OpenAI(api_key=settings.openai_api_key)
+    backoff = settings.backoff()
     extractor = partial(
         extract_invoice,
         client=client,
         model=settings.openai_model,
         max_retries=settings.extraction_max_retries,
+        backoff=backoff,
     )
     # 目前只有 in-memory ERP，入帳結果不會保存。
-    pipeline = Pipeline(extractor=extractor, erp=InMemoryErp())
+    pipeline = Pipeline(extractor=extractor, erp=InMemoryErp(), backoff=backoff)
     try:
         result = pipeline.submit(args.image)
     except ValueError as error:
