@@ -30,6 +30,10 @@ class InvalidReviewDecisionError(ValueError):
     """審核決定不成立（例如仍有違規卻沒附理由），流程維持待審核。"""
 
 
+class ReviewNotFoundError(LookupError):
+    """沒有這張待審核單據：審核 ID 不存在，或已經審核過。"""
+
+
 class ReviewRecord(BaseModel):
     review_id: str
     reviewer: str
@@ -51,7 +55,3 @@ class InMemoryReviewLog:
 
     def get(self, review_id: str) -> ReviewRecord | None:
         return self._records.get(review_id)
-
-
-class ReviewNotFoundError(LookupError):
-    """沒有這張待審核單據：審核 ID 不存在，或已經審核過。"""

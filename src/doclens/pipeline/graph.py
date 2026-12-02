@@ -143,6 +143,7 @@ class Pipeline:
     ) -> Booked | BookingFailed | Rejected:
         """從送審時暫停的地方接續流程。
 
+        核准後寫入 ERP 的暫時性錯誤重試用盡時回傳 `BookingFailed`，單據回到待審核，不留審核紀錄。
         核准時重新檢核規則。以下情況丟出 `InvalidReviewDecisionError`，單據維持待審核：
         修正後仍有違規卻沒附理由；擷取失敗卻沒附發票。審核 ID 不存在或已審核過時丟出
         `ReviewNotFoundError`。
@@ -151,54 +152,57 @@ class Pipeline:
         snapshot = self._graph.get_state(config)
         if not snapshot.interrupts:
             raise ReviewNotFoundError(review_id)
-        invoice: Invoice | None = None
+        # 只有空白的理由視同沒填。
+        reason = decision.reason.strip() if decision.reason and decision.reason.strip() else None
         if isinstance(decision, Approve):
             invoice = decision.invoice or snapshot.values.get("invoice")
             if invoice is None:
                 raise InvalidReviewDecisionError("擷取失敗，核准必須附上發票")
             violations = check_invoice(invoice)
-            if violations and not (decision.reason and decision.reason.strip()):
+            if violations and reason is None:
                 raise InvalidReviewDecisionError("修正後仍有規則違規，核准必須附上理由")
         else:
+            invoice = None
             violations = snapshot.values["violations"]
         resolution: _Resolution = {
             "record": ReviewRecord(
                 review_id=review_id,
                 reviewer=decision.reviewer,
                 decided_at=datetime.now(UTC),
-                decision="approved" if isinstance(decision, Approve) else "rejected",
-                reason=decision.reason,
+                decision="rejected" if invoice is None else "approved",
+                reason=reason,
                 violations=violations,
             ),
             "invoice": invoice,
         }
         state = self._graph.invoke(Command(resume=resolution), config)
-        if isinstance(decision, Reject):
+        if invoice is None:
             return Rejected(review_id=review_id)
-        if "booking_error" in state:
+        # 核准後寫入 ERP 失敗時，流程回到待審核，可以再核准一次。
+        if "__interrupt__" in state:
             return BookingFailed(extraction=state["extraction"], error=state["booking_error"])
         return Booked(erp_id=state["erp_id"], extraction=state["extraction"])
 
     def pending_reviews(self) -> list[NeedsReview]:
         """所有暫停等待審核的單據，先送審的在前。"""
         review_ids = dict.fromkeys(
-            checkpoint.config["configurable"]["thread_id"]
-            for checkpoint in self._checkpointer.list(None)
+            _review_id(checkpoint.config) for checkpoint in self._checkpointer.list(None)
         )
         snapshots = [self._graph.get_state(_config(review_id)) for review_id in review_ids]
         pending = sorted(
             (snapshot for snapshot in snapshots if snapshot.interrupts),
             key=lambda snapshot: snapshot.created_at or "",
         )
-        return [
-            _needs_review(snapshot.config["configurable"]["thread_id"], snapshot.values)
-            for snapshot in pending
-        ]
+        return [_needs_review(_review_id(snapshot.config), snapshot.values) for snapshot in pending]
 
 
 # 每次送出用一條獨立的 thread，thread ID 就是審核 ID。
 def _config(review_id: str) -> RunnableConfig:
     return {"configurable": {"thread_id": review_id}}
+
+
+def _review_id(config: RunnableConfig) -> str:
+    return str(config["configurable"]["thread_id"])
 
 
 # `state` 是 graph 回傳或 checkpoint 存的 state，LangGraph 的型別只標成 dict。
@@ -236,29 +240,34 @@ def _build_graph(
             goto="await_review" if decision.needs_review else "book",
         )
 
-    # 接續時這個節點會從頭重新執行，所以這裡不能有副作用，寫紀錄放在下一個節點。
-    def await_review(state: _State) -> _State:
+    # 接續時這個節點會從頭重新執行，所以這裡不能有副作用，寫紀錄放在之後的節點。
+    def await_review(state: _State) -> Command[Literal["book", "record_review"]]:
         resolution: _Resolution = interrupt(None)
-        update: _State = {"review": resolution["record"]}
-        if resolution["invoice"] is not None:
-            update["invoice"] = resolution["invoice"]
-        return update
+        if resolution["invoice"] is None:
+            return Command(update={"review": resolution["record"]}, goto="record_review")
+        return Command(
+            update={"review": resolution["record"], "invoice": resolution["invoice"]}, goto="book"
+        )
 
+    def record_review(state: _State) -> _State:
+        review_log.add(state["review"])
+        return {}
+
+    # 經過審核的單據（state 有 "review"）入帳成功才寫紀錄；失敗就回到待審核。
     # "__end__" 就是 END 的值，直接寫字串 mypy 才能對上 Literal（END 的型別是 str）。
-    def record_review(state: _State) -> Command[Literal["book", "__end__"]]:
-        review = state["review"]
-        review_log.add(review)
-        return Command(goto="book" if review.decision == "approved" else "__end__")
-
-    def book(state: _State) -> _State:
+    def book(state: _State) -> Command[Literal["record_review", "await_review", "__end__"]]:
+        reviewed = "review" in state
         try:
             erp_id = backoff.call(
                 lambda: erp.book_invoice(state["invoice"]),
                 is_transient=lambda error: isinstance(error, TransientErpError),
             )
         except TransientErpError as error:
-            return {"booking_error": str(error)}
-        return {"erp_id": erp_id}
+            return Command(
+                update={"booking_error": str(error)},
+                goto="await_review" if reviewed else "__end__",
+            )
+        return Command(update={"erp_id": erp_id}, goto="record_review" if reviewed else "__end__")
 
     graph = StateGraph(_State)
     graph.add_node("extract", extract)
@@ -270,6 +279,5 @@ def _build_graph(
     graph.add_edge(START, "extract")
     graph.add_edge("extract", "check")
     graph.add_edge("check", "decide")
-    graph.add_edge("await_review", "record_review")
-    graph.add_edge("book", END)
+    graph.add_edge("record_review", END)
     return graph.compile(checkpointer=checkpointer)

@@ -460,3 +460,44 @@ def test_resolving_unknown_review_is_refused(document: Path, decision: Approve |
 
     with pytest.raises(ReviewNotFoundError):
         pipeline.resolve_review("no-such-review", decision)
+
+
+def test_approved_invoice_returns_to_pending_when_erp_retries_are_exhausted(
+    document: Path,
+) -> None:
+    # 前 4 次寫入（第一次加 3 次重試）都失敗，之後恢復正常。
+    erp = FlakyErp([TransientErpError("503")] * 4)
+    review_log = InMemoryReviewLog()
+    pipeline = make_pipeline(
+        FakeModel([raw_output(unreadable_fields=["tax"])]), erp, None, review_log
+    )
+    pending = submit_for_review(pipeline, document)
+
+    failed = pipeline.resolve_review(pending.review_id, Approve(reviewer="王小明"))
+
+    assert isinstance(failed, BookingFailed)
+    assert "503" in failed.error
+    assert erp.invoices == {}
+    assert review_log.get(pending.review_id) is None
+    assert [review.review_id for review in pipeline.pending_reviews()] == [pending.review_id]
+
+    booked = pipeline.resolve_review(pending.review_id, Approve(reviewer="王小明"))
+
+    assert isinstance(booked, Booked)
+    assert erp.invoices == {booked.erp_id: extracted_invoice(pending)}
+    record = review_log.get(pending.review_id)
+    assert record is not None
+    assert record.decision == "approved"
+    assert pipeline.pending_reviews() == []
+
+
+def test_blank_reason_is_recorded_as_no_reason(document: Path) -> None:
+    review_log = InMemoryReviewLog()
+    pipeline = make_pipeline(FakeModel([raw_output(total=9999)]), InMemoryErp(), None, review_log)
+    pending = submit_for_review(pipeline, document)
+
+    pipeline.resolve_review(pending.review_id, Reject(reviewer="陳小華", reason="  "))
+
+    record = review_log.get(pending.review_id)
+    assert record is not None
+    assert record.reason is None
