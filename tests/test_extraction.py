@@ -231,3 +231,18 @@ def test_backoff_retries_and_delay_are_configurable(image: Path) -> None:
     assert len(fake.requests) == 2
     assert len(sleeps) == 1
     assert 5 <= sleeps[0] <= 15
+
+
+def test_negative_backoff_retries_do_not_retry_forever(image: Path) -> None:
+    fake = FakeModel([503] * 5)
+
+    with pytest.raises(ExtractionError):
+        extract_invoice(
+            image,
+            fake.client(),
+            model="gpt-4o-mini",
+            max_retries=2,
+            backoff=Backoff(max_retries=-1, sleep=lambda _: None),
+        )
+
+    assert len(fake.requests) == 1

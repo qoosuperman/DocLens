@@ -30,7 +30,7 @@ class Backoff:
             try:
                 return operation()
             except Exception as error:
-                if retries == self.max_retries or not is_transient(error):
+                if retries >= self.max_retries or not is_transient(error):
                     raise
             self.sleep(self.base_delay * 2**retries * random.uniform(0.75, 1.25))
             retries += 1
