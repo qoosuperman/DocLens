@@ -8,25 +8,31 @@ import openai
 
 
 class FakeModel:
-    """依序回傳預先寫好的原始輸出，並記錄收到的每個 request。"""
+    """依序回傳預先寫好的回應，並記錄收到的每個 request。
 
-    def __init__(self, outputs: list[str], status_code: int = 200) -> None:
+    `outputs` 的每一項：字串是模型的原始輸出；整數是錯誤的 HTTP 狀態碼；例外則在送出
+    request 時丟出，用來模擬逾時。
+    """
+
+    def __init__(self, outputs: list[str | int | Exception]) -> None:
         self._outputs = list(outputs)
-        self._status_code = status_code
         self.requests: list[dict[str, Any]] = []
 
-    def client(self) -> openai.OpenAI:
+    def client(self, max_retries: int = 0) -> openai.OpenAI:
+        """`max_retries` 是 SDK 對 429、5xx 的自動重試次數，預設關掉。"""
         transport = httpx2.MockTransport(self._handle)
-        # 關掉 SDK 對 429、5xx 的自動重試，request 次數才只反映 Instructor 的重問。
         return openai.OpenAI(
-            api_key="test", http_client=httpx2.Client(transport=transport), max_retries=0
+            api_key="test", http_client=httpx2.Client(transport=transport), max_retries=max_retries
         )
 
     def _handle(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(json.loads(request.content))
-        if self._status_code != 200:
-            return httpx2.Response(self._status_code, json={"error": {"message": "fake error"}})
-        content = self._outputs.pop(0)
+        output = self._outputs.pop(0)
+        if isinstance(output, Exception):
+            raise output
+        if isinstance(output, int):
+            return httpx2.Response(output, json={"error": {"message": "fake error"}})
+        content = output
         return httpx2.Response(
             200,
             json={

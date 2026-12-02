@@ -14,24 +14,29 @@ from doclens.config import Settings
 from doclens.extraction.extract import extract_invoice
 from doclens.extraction.schema import ExtractionResult
 from doclens.pipeline.erp import InMemoryErp
-from doclens.pipeline.graph import Booked, NeedsReview, Pipeline
+from doclens.pipeline.graph import Booked, BookingFailed, NeedsReview, Pipeline
+from doclens.retry import Backoff
 
 
 # Streamlit 每次互動都會重跑整支 script；快取起來，整個 server 共用同一條流程與 ERP。
 # 參數用基本型別，st.cache_resource 用它們當快取鍵。
 @st.cache_resource
-def _cached_pipeline(api_key: str, model: str, max_retries: int) -> Pipeline:
+def _cached_pipeline(
+    api_key: str, model: str, max_retries: int, backoff_max_retries: int, backoff_base_delay: float
+) -> Pipeline:
+    backoff = Backoff(max_retries=backoff_max_retries, base_delay=backoff_base_delay)
     extractor = partial(
         extract_invoice,
         client=openai.OpenAI(api_key=api_key),
         model=model,
         max_retries=max_retries,
+        backoff=backoff,
     )
     # 目前只有 in-memory ERP，重啟 server 後入帳結果就不見了。
-    return Pipeline(extractor=extractor, erp=InMemoryErp())
+    return Pipeline(extractor=extractor, erp=InMemoryErp(), backoff=backoff)
 
 
-def _submit(pipeline: Pipeline, name: str, content: bytes) -> Booked | NeedsReview:
+def _submit(pipeline: Pipeline, name: str, content: bytes) -> Booked | NeedsReview | BookingFailed:
     # `submit` 吃檔案路徑，並依副檔名判斷圖片格式，所以先寫成同副檔名的暫存檔。
     with tempfile.TemporaryDirectory() as directory:
         document = Path(directory) / f"invoice{Path(name).suffix}"
@@ -87,10 +92,16 @@ def main() -> None:
         return
 
     # 同一個上傳檔只送出一次，避免重跑時重複呼叫 OpenAI 與重複入帳。
-    results: dict[str, Booked | NeedsReview] = st.session_state.setdefault("results", {})
+    results: dict[str, Booked | NeedsReview | BookingFailed] = st.session_state.setdefault(
+        "results", {}
+    )
     if uploaded.file_id not in results:
         pipeline = _cached_pipeline(
-            settings.openai_api_key, settings.openai_model, settings.extraction_max_retries
+            settings.openai_api_key,
+            settings.openai_model,
+            settings.extraction_max_retries,
+            settings.backoff_max_retries,
+            settings.backoff_base_delay,
         )
         try:
             with st.spinner("處理中…"):
@@ -105,6 +116,9 @@ def main() -> None:
     with result_column:
         if isinstance(result, Booked):
             st.success(f"已入帳，ERP 單號 {result.erp_id}")
+        elif isinstance(result, BookingFailed):
+            st.error("寫入 ERP 失敗，發票沒有入帳")
+            st.text(result.error)
         else:
             st.warning("需要審核")
             # detail 可能含模型輸出的自由字串（例如 unreadable_fields），用 st.text 照原樣顯示，

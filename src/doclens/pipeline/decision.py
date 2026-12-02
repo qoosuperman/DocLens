@@ -35,13 +35,13 @@ class ReviewDecision(BaseModel):
 def decide_review(
     extraction: ExtractionResult | None, violations: list[RuleViolation]
 ) -> ReviewDecision:
-    """`extraction` 為 None 表示擷取重試到上限仍失敗。"""
+    """`extraction` 為 None 表示擷取重試到上限仍失敗（格式驗證或 OpenAI 暫時性錯誤）。"""
     reasons: list[ReviewReason] = []
     if extraction is None:
         reasons.append(
             ReviewReason(
                 code=ReviewReasonCode.EXTRACTION_FAILED,
-                detail="擷取重試到上限，輸出仍無法通過格式驗證",
+                detail="擷取重試到上限仍失敗",
             )
         )
     if violations:

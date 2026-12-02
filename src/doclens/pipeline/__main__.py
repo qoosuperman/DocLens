@@ -10,6 +10,7 @@ from doclens.config import Settings
 from doclens.extraction.extract import extract_invoice
 from doclens.pipeline.erp import InMemoryErp
 from doclens.pipeline.graph import Pipeline
+from doclens.retry import Backoff
 
 
 def main() -> None:
@@ -26,14 +27,18 @@ def main() -> None:
         parser.error(f"找不到檔案 {args.image}")
 
     client = openai.OpenAI(api_key=settings.openai_api_key)
+    backoff = Backoff(
+        max_retries=settings.backoff_max_retries, base_delay=settings.backoff_base_delay
+    )
     extractor = partial(
         extract_invoice,
         client=client,
         model=settings.openai_model,
         max_retries=settings.extraction_max_retries,
+        backoff=backoff,
     )
     # 目前只有 in-memory ERP，入帳結果不會保存。
-    pipeline = Pipeline(extractor=extractor, erp=InMemoryErp())
+    pipeline = Pipeline(extractor=extractor, erp=InMemoryErp(), backoff=backoff)
     try:
         result = pipeline.submit(args.image)
     except ValueError as error:

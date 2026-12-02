@@ -50,6 +50,8 @@ poetry run python -m doclens.extraction data/synthetic/<id>.png
 | --- | --- | --- |
 | `OPENAI_MODEL` | `gpt-4o-mini` | 擷取用的模型 |
 | `EXTRACTION_MAX_RETRIES` | 2 | 輸出格式驗證失敗時，把錯誤回饋給模型重問的次數；用完仍失敗會丟出 `ExtractionError` |
+| `BACKOFF_MAX_RETRIES` | 3 | OpenAI 與 ERP 遇到暫時性錯誤（429、5xx、逾時）時退避重試的次數，跟格式驗證的重試分開計算；OpenAI 用完仍失敗也會丟出 `ExtractionError` |
+| `BACKOFF_BASE_DELAY` | 1.0 | 退避重試的基本間隔（秒），之後每次加倍並加上 ±25% 的隨機抖動，預設約 1、2、4 秒 |
 
 ## 處理流程
 
@@ -60,7 +62,8 @@ poetry run python -m doclens.pipeline data/synthetic/<id>.png
 ```
 
 - 沒有疑慮：`{"status": "booked", "erp_id": ..., "extraction": ...}`。目前只有 in-memory ERP，入帳結果不會保存。
-- 需要審核：`{"status": "needs_review", "extraction": ..., "reasons": [...]}`。符合任一條就送審：擷取重試到上限仍失敗（`extraction_failed`）、規則違規（`rule_violation`）、有看不清楚的欄位（`unreadable_fields`）、偵測到指令文字（`prompt_injection`）。人工審核尚未實作，流程到這裡結束。
+- 需要審核：`{"status": "needs_review", "extraction": ..., "reasons": [...]}`。符合任一條就送審：擷取重試到上限仍失敗（`extraction_failed`，包括格式驗證與 OpenAI 暫時性錯誤）、規則違規（`rule_violation`）、有看不清楚的欄位（`unreadable_fields`）、偵測到指令文字（`prompt_injection`）。人工審核尚未實作，流程到這裡結束。
+- 寫入 ERP 失敗：`{"status": "booking_failed", "extraction": ..., "error": ...}`。ERP 暫時性錯誤重試到上限仍失敗，發票沒有入帳。
 
 ## 上傳頁
 

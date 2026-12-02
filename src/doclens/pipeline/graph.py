@@ -12,11 +12,12 @@ from pydantic import BaseModel
 from doclens.extraction.extract import ExtractionError
 from doclens.extraction.schema import ExtractionResult
 from doclens.pipeline.decision import ReviewDecision, ReviewReason, decide_review
-from doclens.pipeline.erp import Erp
+from doclens.pipeline.erp import Erp, TransientErpError
+from doclens.retry import Backoff
 from doclens.schemas.invoice import Invoice
 from doclens.validation.rules import RuleViolation, check_invoice
 
-# 擷取一份單據；重試到上限仍無法通過格式驗證時丟出 `ExtractionError`。
+# 擷取一份單據；重試到上限仍失敗（格式驗證或 OpenAI 暫時性錯誤）時丟出 `ExtractionError`。
 Extractor = Callable[[Path], ExtractionResult]
 
 
@@ -33,6 +34,14 @@ class NeedsReview(BaseModel):
     reasons: list[ReviewReason]
 
 
+class BookingFailed(BaseModel):
+    """ERP 暫時性錯誤重試用盡，發票沒有入帳。"""
+
+    status: Literal["booking_failed"] = "booking_failed"
+    extraction: ExtractionResult
+    error: str
+
+
 class _State(TypedDict, total=False):
     document: Path
     extraction: ExtractionResult | None
@@ -40,26 +49,29 @@ class _State(TypedDict, total=False):
     violations: list[RuleViolation]
     decision: ReviewDecision
     erp_id: str
+    booking_error: str
 
 
 class Pipeline:
-    def __init__(self, *, extractor: Extractor, erp: Erp) -> None:
-        self._graph = _build_graph(extractor, erp)
+    def __init__(self, *, extractor: Extractor, erp: Erp, backoff: Backoff) -> None:
+        self._graph = _build_graph(extractor, erp, backoff)
 
-    def submit(self, document: Path) -> Booked | NeedsReview:
-        """擷取重試到上限仍失敗時送審，不丟例外。
+    def submit(self, document: Path) -> Booked | NeedsReview | BookingFailed:
+        """擷取重試到上限仍失敗時送審；ERP 暫時性錯誤重試用盡時回傳 `BookingFailed`。都不丟例外。
 
-        擷取器丟出的其他例外原樣丟出：不支援的檔案格式（`ValueError`）、OpenAI API 錯誤
-        （`openai.APIError`）。
+        其他例外原樣丟出：不支援的檔案格式（`ValueError`）、OpenAI 非暫時性的 API 錯誤
+        （`openai.APIError`）、ERP 非暫時性的錯誤。
         """
         state = self._graph.invoke({"document": document})
         decision = state["decision"]
-        if not decision.needs_review:
-            return Booked(erp_id=state["erp_id"], extraction=state["extraction"])
-        return NeedsReview(extraction=state["extraction"], reasons=decision.reasons)
+        if decision.needs_review:
+            return NeedsReview(extraction=state["extraction"], reasons=decision.reasons)
+        if "booking_error" in state:
+            return BookingFailed(extraction=state["extraction"], error=state["booking_error"])
+        return Booked(erp_id=state["erp_id"], extraction=state["extraction"])
 
 
-def _build_graph(extractor: Extractor, erp: Erp) -> CompiledStateGraph[_State]:
+def _build_graph(extractor: Extractor, erp: Erp, backoff: Backoff) -> CompiledStateGraph[_State]:
     def extract(state: _State) -> _State:
         try:
             return {"extraction": extractor(state["document"])}
@@ -83,7 +95,14 @@ def _build_graph(extractor: Extractor, erp: Erp) -> CompiledStateGraph[_State]:
         )
 
     def book(state: _State) -> _State:
-        return {"erp_id": erp.book_invoice(state["invoice"])}
+        try:
+            erp_id = backoff.call(
+                lambda: erp.book_invoice(state["invoice"]),
+                is_transient=lambda error: isinstance(error, TransientErpError),
+            )
+        except TransientErpError as error:
+            return {"booking_error": str(error)}
+        return {"erp_id": erp_id}
 
     graph = StateGraph(_State)
     graph.add_node("extract", extract)
