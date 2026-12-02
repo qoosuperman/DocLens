@@ -107,8 +107,10 @@ def main() -> None:
             st.success(f"已入帳，ERP 單號 {result.erp_id}")
         else:
             st.warning("需要審核")
+            # detail 可能含模型輸出的自由字串（例如 unreadable_fields），用 st.text 照原樣顯示，
+            # 不讓單據誘導模型填入的 Markdown 變成連結或外部圖片。
             for reason in result.reasons:
-                st.markdown(f"- `{reason.code}`：{reason.detail}")
+                st.text(f"{reason.code}：{reason.detail}")
         _show_extraction(result.extraction)
 
 
