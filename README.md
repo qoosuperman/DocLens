@@ -59,5 +59,15 @@ poetry run python -m doclens.extraction data/synthetic/<id>.png
 poetry run python -m doclens.pipeline data/synthetic/<id>.png
 ```
 
-- 沒有疑慮：`{"status": "booked", "erp_id": ...}`。目前只有 in-memory ERP，入帳結果不會保存。
+- 沒有疑慮：`{"status": "booked", "erp_id": ..., "extraction": ...}`。目前只有 in-memory ERP，入帳結果不會保存。
 - 需要審核：`{"status": "needs_review", "extraction": ..., "reasons": [...]}`。符合任一條就送審：擷取重試到上限仍失敗（`extraction_failed`）、規則違規（`rule_violation`）、有看不清楚的欄位（`unreadable_fields`）、偵測到指令文字（`prompt_injection`）。人工審核尚未實作，流程到這裡結束。
+
+## 上傳頁
+
+在網頁上傳一張發票圖片（PNG/JPG），看到原圖與處理結果：已入帳加 ERP 單號，或需要審核加送審原因，以及擷取出的欄位。設定同「擷取」。
+
+```bash
+poetry run streamlit run src/doclens/ui/upload.py
+```
+
+開啟 <http://localhost:8501>。目前只有 in-memory ERP，重啟後入帳結果不會保留。

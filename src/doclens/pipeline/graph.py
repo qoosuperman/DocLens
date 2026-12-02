@@ -23,6 +23,7 @@ Extractor = Callable[[Path], ExtractionResult]
 class Booked(BaseModel):
     status: Literal["booked"] = "booked"
     erp_id: str
+    extraction: ExtractionResult
 
 
 class NeedsReview(BaseModel):
@@ -54,7 +55,7 @@ class Pipeline:
         state = self._graph.invoke({"document": document})
         decision = state["decision"]
         if not decision.needs_review:
-            return Booked(erp_id=state["erp_id"])
+            return Booked(erp_id=state["erp_id"], extraction=state["extraction"])
         return NeedsReview(extraction=state["extraction"], reasons=decision.reasons)
 
 
