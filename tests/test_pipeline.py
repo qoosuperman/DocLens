@@ -501,3 +501,38 @@ def test_blank_reason_is_recorded_as_no_reason(document: Path) -> None:
     record = review_log.get(pending.review_id)
     assert record is not None
     assert record.reason is None
+
+
+def test_approving_again_after_failed_booking_does_not_reuse_earlier_correction(
+    document: Path,
+) -> None:
+    erp = FlakyErp([TransientErpError("503")] * 4)
+    pipeline = make_pipeline(FakeModel([raw_output(unreadable_fields=["tax"])]), erp)
+    pending = submit_for_review(pipeline, document)
+    corrected = extracted_invoice(pending).model_copy(update={"invoice_number": "CD87654321"})
+    failed = pipeline.resolve_review(
+        pending.review_id, Approve(reviewer="王小明", invoice=corrected)
+    )
+    assert isinstance(failed, BookingFailed)
+
+    # 沒附發票就是沿用待審清單上的擷取結果，不是上一次核准時的修正。
+    booked = pipeline.resolve_review(pending.review_id, Approve(reviewer="陳小華"))
+
+    assert isinstance(booked, Booked)
+    assert erp.invoices == {booked.erp_id: extracted_invoice(pending)}
+
+
+def test_invoice_back_to_pending_after_failed_booking_keeps_its_place(document: Path) -> None:
+    erp = FlakyErp([TransientErpError("503")] * 4)
+    pipeline = make_pipeline(
+        FakeModel([raw_output(unreadable_fields=["tax"]), raw_output(total=9999)]), erp
+    )
+    first = submit_for_review(pipeline, document)
+    second = submit_for_review(pipeline, document)
+
+    pipeline.resolve_review(first.review_id, Approve(reviewer="王小明"))
+
+    assert [review.review_id for review in pipeline.pending_reviews()] == [
+        first.review_id,
+        second.review_id,
+    ]

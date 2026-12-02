@@ -72,11 +72,14 @@ class Rejected(BaseModel):
 class _State(TypedDict, total=False):
     document: Path
     extraction: ExtractionResult | None
-    # 要寫入 ERP 的發票：擷取結果，或審核人員修正後的版本。
+    # 擷取結果轉成的發票，直接入帳時寫入 ERP 的就是這份。
     invoice: Invoice
     violations: list[RuleViolation]
     decision: ReviewDecision
     review: ReviewRecord
+    # 審核人員這次核准要寫入 ERP 的發票。跟 `invoice` 分開放，入帳失敗回到待審核後，
+    # 再核准時沿用的才會是擷取結果，而不是上一次核准的修正。
+    approved_invoice: Invoice
     erp_id: str
     booking_error: str
 
@@ -185,15 +188,21 @@ class Pipeline:
 
     def pending_reviews(self) -> list[NeedsReview]:
         """所有暫停等待審核的單據，先送審的在前。"""
-        review_ids = dict.fromkeys(
-            _review_id(checkpoint.config) for checkpoint in self._checkpointer.list(None)
-        )
-        snapshots = [self._graph.get_state(_config(review_id)) for review_id in review_ids]
-        pending = sorted(
-            (snapshot for snapshot in snapshots if snapshot.interrupts),
-            key=lambda snapshot: snapshot.created_at or "",
-        )
-        return [_needs_review(_review_id(snapshot.config), snapshot.values) for snapshot in pending]
+        # 用每條 thread 最早的 checkpoint 當送出時間；入帳失敗回到待審核的單據不會排到後面。
+        submitted_at: dict[str, str] = {}
+        for checkpoint in self._checkpointer.list(None):
+            review_id = _review_id(checkpoint.config)
+            created_at = checkpoint.checkpoint["ts"]
+            submitted_at[review_id] = min(created_at, submitted_at.get(review_id, created_at))
+        snapshots = [
+            self._graph.get_state(_config(review_id))
+            for review_id in sorted(submitted_at, key=submitted_at.__getitem__)
+        ]
+        return [
+            _needs_review(_review_id(snapshot.config), snapshot.values)
+            for snapshot in snapshots
+            if snapshot.interrupts
+        ]
 
 
 # 每次送出用一條獨立的 thread，thread ID 就是審核 ID。
@@ -246,7 +255,8 @@ def _build_graph(
         if resolution["invoice"] is None:
             return Command(update={"review": resolution["record"]}, goto="record_review")
         return Command(
-            update={"review": resolution["record"], "invoice": resolution["invoice"]}, goto="book"
+            update={"review": resolution["record"], "approved_invoice": resolution["invoice"]},
+            goto="book",
         )
 
     def record_review(state: _State) -> _State:
@@ -257,9 +267,10 @@ def _build_graph(
     # "__end__" 就是 END 的值，直接寫字串 mypy 才能對上 Literal（END 的型別是 str）。
     def book(state: _State) -> Command[Literal["record_review", "await_review", "__end__"]]:
         reviewed = "review" in state
+        invoice = state["approved_invoice"] if reviewed else state["invoice"]
         try:
             erp_id = backoff.call(
-                lambda: erp.book_invoice(state["invoice"]),
+                lambda: erp.book_invoice(invoice),
                 is_transient=lambda error: isinstance(error, TransientErpError),
             )
         except TransientErpError as error:
