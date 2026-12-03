@@ -21,7 +21,8 @@ def _submit(
     # `submit` 吃檔案路徑，並依副檔名判斷圖片格式，所以存成同副檔名的檔案。
     # 審核頁要對照原圖，所以存進上傳目錄，不用暫存檔。
     upload_dir.mkdir(parents=True, exist_ok=True)
-    document = upload_dir / f"{uuid.uuid4().hex}{Path(name).suffix}"
+    # 存絕對路徑：流程會記住這個路徑，換了工作目錄也要找得到原圖。
+    document = upload_dir.resolve() / f"{uuid.uuid4().hex}{Path(name).suffix}"
     document.write_bytes(content)
     return pipeline.submit(document)
 

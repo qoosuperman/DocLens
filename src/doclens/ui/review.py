@@ -22,6 +22,9 @@ from doclens.pipeline.review import (
 from doclens.schemas.invoice import Invoice
 from doclens.ui import shared
 
+# 決定的結果暫存在 session_state 的 key，重跑頁面後顯示。
+_RESULT_KEY = "review_result"
+
 _ITEM_COLUMNS = {
     "description": "品名",
     "quantity": "數量",
@@ -71,11 +74,14 @@ def _edit_invoice(review: NeedsReview) -> Invoice | None:
         key=f"{key}-buyer_tax_id",
     )
     st.caption("品項（可新增、刪除列）")
+    # 擷取失敗時先給一列空白：欄位全空時型別會被推斷成數字，品名欄就不能輸入文字。
+    rows: list[dict[str, Any]] = (
+        [item.model_dump() for item in extracted.line_items]
+        if extracted
+        else [{"description": "", "quantity": None, "unit_price": None, "amount": None}]
+    )
     items = st.data_editor(
-        {
-            label: [getattr(item, field) for item in extracted.line_items] if extracted else []
-            for field, label in _ITEM_COLUMNS.items()
-        },
+        {label: [row[field] for row in rows] for field, label in _ITEM_COLUMNS.items()},
         num_rows="dynamic",
         column_config={
             label: st.column_config.TextColumn()
@@ -131,7 +137,7 @@ def main() -> None:
     st.title("審核")
 
     # 決定後重跑頁面，單據從清單消失；決定的結果留到這次重跑再顯示。
-    if (result := st.session_state.pop("review_result", None)) is not None:
+    if (result := st.session_state.pop(_RESULT_KEY, None)) is not None:
         _show_result(result)
 
     pipeline = shared.pipeline(Settings())
@@ -171,19 +177,25 @@ def main() -> None:
         reason = st.text_area("理由（修正後仍有違規時，核准必填）", key=f"{review_id}-reason")
         approve_column, reject_column = st.columns(2)
         decision: Approve | Reject | None = None
-        if approve_column.button("核准", type="primary", disabled=invoice is None):
+        # 按鈕的 key 帶審核 ID：別的分頁先審掉這張時，重跑後清單會改選另一張，
+        # 沒有 key 的話這次點擊會套用到那一張審核人沒看過的單據上。
+        if approve_column.button(
+            "核准", type="primary", disabled=invoice is None, key=f"{review_id}-approve"
+        ):
             decision = Approve(reviewer=reviewer, invoice=invoice, reason=reason)
-        if reject_column.button("退回"):
+        if reject_column.button("退回", key=f"{review_id}-reject"):
             decision = Reject(reviewer=reviewer, reason=reason)
         if decision is None:
             return
         try:
-            st.session_state["review_result"] = pipeline.resolve_review(review_id, decision)
+            st.session_state[_RESULT_KEY] = pipeline.resolve_review(review_id, decision)
         except InvalidReviewDecisionError as error:
             st.error(str(error))
             return
         except ReviewNotFoundError:
+            # 不重跑頁面，否則提示會被清掉；下一次操作時清單就會更新。
             st.warning("這張單據已經審核過了")
+            return
         st.rerun()
 
 

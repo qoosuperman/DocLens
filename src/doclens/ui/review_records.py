@@ -18,6 +18,8 @@ def main() -> None:
         [
             {
                 "時間": record.decided_at.astimezone().strftime("%Y-%m-%d %H:%M:%S"),
+                "發票號碼": record.invoice_number or "（擷取失敗）",
+                "賣方統編": record.seller_tax_id or "",
                 "審核人": record.reviewer,
                 "決定": "核准" if record.decision == "approved" else "退回",
                 "理由": record.reason or "",
