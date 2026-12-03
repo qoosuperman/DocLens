@@ -50,6 +50,8 @@ class NeedsReview(BaseModel):
     status: Literal["needs_review"] = "needs_review"
     # 交給 `resolve_review` 指定要審核哪一張。
     review_id: str
+    # 送出的原始單據，審核時對照用。
+    document: Path
     # 擷取失敗時為 None。
     extraction: ExtractionResult | None
     reasons: list[ReviewReason]
@@ -218,7 +220,10 @@ def _review_id(config: RunnableConfig) -> str:
 # `state` 是 graph 回傳或 checkpoint 存的 state，LangGraph 的型別只標成 dict。
 def _needs_review(review_id: str, state: Mapping[str, Any]) -> NeedsReview:
     return NeedsReview(
-        review_id=review_id, extraction=state["extraction"], reasons=state["decision"].reasons
+        review_id=review_id,
+        document=state["document"],
+        extraction=state["extraction"],
+        reasons=state["decision"].reasons,
     )
 
 

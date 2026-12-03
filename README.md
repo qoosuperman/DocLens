@@ -62,15 +62,21 @@ poetry run python -m doclens.pipeline data/synthetic/<id>.png
 ```
 
 - 沒有疑慮：`{"status": "booked", "erp_id": ..., "extraction": ...}`。目前只有 in-memory ERP，入帳結果不會保存。
-- 需要審核：`{"status": "needs_review", "review_id": ..., "extraction": ..., "reasons": [...]}`。符合任一條就送審：擷取重試到上限仍失敗（`extraction_failed`，包括格式驗證與 OpenAI 暫時性錯誤）、規則違規（`rule_violation`）、有看不清楚的欄位（`unreadable_fields`）、偵測到指令文字（`prompt_injection`）。流程在這裡暫停等待人工審核；目前只有 in-memory 版，程式結束後待審核單據就不見了。
+- 需要審核：`{"status": "needs_review", "review_id": ..., "document": ..., "extraction": ..., "reasons": [...]}`。符合任一條就送審：擷取重試到上限仍失敗（`extraction_failed`，包括格式驗證與 OpenAI 暫時性錯誤）、規則違規（`rule_violation`）、有看不清楚的欄位（`unreadable_fields`）、偵測到指令文字（`prompt_injection`）。流程在這裡暫停等待人工審核；目前只有 in-memory 版，程式結束後待審核單據就不見了。
 - 寫入 ERP 失敗：`{"status": "booking_failed", "extraction": ..., "error": ...}`。ERP 暫時性錯誤重試到上限仍失敗，發票沒有入帳。
 
-## 上傳頁
+## 網頁介面
 
-在網頁上傳一張發票圖片（PNG/JPG），看到原圖與處理結果：已入帳加 ERP 單號，或需要審核加送審原因，以及擷取出的欄位。設定同「擷取」。
+上傳發票、審核待審核的單據、查詢審核紀錄。設定同「擷取」。
 
 ```bash
-poetry run streamlit run src/doclens/ui/upload.py
+poetry run streamlit run src/doclens/ui/app.py
 ```
 
-開啟 <http://localhost:8501>。目前只有 in-memory ERP，重啟後入帳結果不會保留。
+開啟 <http://localhost:8501>，左側切換頁面：
+
+- 上傳發票：上傳一張發票圖片（PNG/JPG），看到原圖與處理結果：已入帳加 ERP 單號，或需要審核加送審原因，以及擷取出的欄位。上傳的檔案存在 `UPLOAD_DIR`（預設 `data/uploads`，不進版控），審核時對照原圖用。
+- 審核：從待審核清單選一張，左邊是原圖，右邊是可編輯的欄位、依目前欄位重新檢核的結果與送審原因。填入審核人名稱後核准或退回；修正後仍有違規時，核准必須填理由。
+- 審核紀錄：審核人、時間、決定、理由與當時的違規，新的在前。
+
+目前只有 in-memory 版，重啟後入帳結果、待審核單據與審核紀錄都不會保留。

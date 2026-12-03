@@ -55,3 +55,7 @@ class InMemoryReviewLog:
 
     def get(self, review_id: str) -> ReviewRecord | None:
         return self._records.get(review_id)
+
+    def records(self) -> list[ReviewRecord]:
+        """所有審核紀錄，先決定的在前。"""
+        return list(self._records.values())
