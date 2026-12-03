@@ -9,12 +9,14 @@ from pathlib import Path
 
 import openai
 import streamlit as st
+from langgraph.checkpoint.memory import InMemorySaver
 
 from doclens.config import Settings
 from doclens.extraction.extract import extract_invoice
 from doclens.extraction.schema import ExtractionResult
 from doclens.pipeline.erp import InMemoryErp
-from doclens.pipeline.graph import Booked, BookingFailed, NeedsReview, Pipeline
+from doclens.pipeline.graph import Booked, BookingFailed, NeedsReview, Pipeline, checkpoint_serde
+from doclens.pipeline.review import InMemoryReviewLog
 from doclens.retry import Backoff
 
 
@@ -32,8 +34,14 @@ def _cached_pipeline(
         max_retries=max_retries,
         backoff=backoff,
     )
-    # 目前只有 in-memory ERP，重啟 server 後入帳結果就不見了。
-    return Pipeline(extractor=extractor, erp=InMemoryErp(), backoff=backoff)
+    # 目前只有 in-memory 版，重啟 server 後入帳結果、待審核單據與審核紀錄就不見了。
+    return Pipeline(
+        extractor=extractor,
+        erp=InMemoryErp(),
+        backoff=backoff,
+        checkpointer=InMemorySaver(serde=checkpoint_serde()),
+        review_log=InMemoryReviewLog(),
+    )
 
 
 def _submit(pipeline: Pipeline, name: str, content: bytes) -> Booked | NeedsReview | BookingFailed:

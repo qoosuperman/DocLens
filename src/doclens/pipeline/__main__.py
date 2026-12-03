@@ -5,11 +5,13 @@ from functools import partial
 from pathlib import Path
 
 import openai
+from langgraph.checkpoint.memory import InMemorySaver
 
 from doclens.config import Settings
 from doclens.extraction.extract import extract_invoice
 from doclens.pipeline.erp import InMemoryErp
-from doclens.pipeline.graph import Pipeline
+from doclens.pipeline.graph import Pipeline, checkpoint_serde
+from doclens.pipeline.review import InMemoryReviewLog
 
 
 def main() -> None:
@@ -34,8 +36,14 @@ def main() -> None:
         max_retries=settings.extraction_max_retries,
         backoff=backoff,
     )
-    # 目前只有 in-memory ERP，入帳結果不會保存。
-    pipeline = Pipeline(extractor=extractor, erp=InMemoryErp(), backoff=backoff)
+    # 目前只有 in-memory 版，入帳結果與待審核單據都不會保存。
+    pipeline = Pipeline(
+        extractor=extractor,
+        erp=InMemoryErp(),
+        backoff=backoff,
+        checkpointer=InMemorySaver(serde=checkpoint_serde()),
+        review_log=InMemoryReviewLog(),
+    )
     try:
         result = pipeline.submit(args.image)
     except ValueError as error:

@@ -62,7 +62,7 @@ poetry run python -m doclens.pipeline data/synthetic/<id>.png
 ```
 
 - 沒有疑慮：`{"status": "booked", "erp_id": ..., "extraction": ...}`。目前只有 in-memory ERP，入帳結果不會保存。
-- 需要審核：`{"status": "needs_review", "extraction": ..., "reasons": [...]}`。符合任一條就送審：擷取重試到上限仍失敗（`extraction_failed`，包括格式驗證與 OpenAI 暫時性錯誤）、規則違規（`rule_violation`）、有看不清楚的欄位（`unreadable_fields`）、偵測到指令文字（`prompt_injection`）。人工審核尚未實作，流程到這裡結束。
+- 需要審核：`{"status": "needs_review", "review_id": ..., "extraction": ..., "reasons": [...]}`。符合任一條就送審：擷取重試到上限仍失敗（`extraction_failed`，包括格式驗證與 OpenAI 暫時性錯誤）、規則違規（`rule_violation`）、有看不清楚的欄位（`unreadable_fields`）、偵測到指令文字（`prompt_injection`）。流程在這裡暫停等待人工審核；目前只有 in-memory 版，程式結束後待審核單據就不見了。
 - 寫入 ERP 失敗：`{"status": "booking_failed", "extraction": ..., "error": ...}`。ERP 暫時性錯誤重試到上限仍失敗，發票沒有入帳。
 
 ## 上傳頁
