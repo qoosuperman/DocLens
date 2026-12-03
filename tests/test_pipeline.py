@@ -408,12 +408,9 @@ def test_rejection_is_recorded_with_extracted_violations(document: Path) -> None
 
 
 def test_review_records_list_every_decision_in_order(document: Path) -> None:
-    review_log = InMemoryReviewLog()
     pipeline = make_pipeline(
         FakeModel([raw_output(total=9999), raw_output(unreadable_fields=["tax"])]),
         InMemoryErp(),
-        None,
-        review_log,
     )
     approved = submit_for_review(pipeline, document)
     rejected = submit_for_review(pipeline, document)
@@ -423,11 +420,37 @@ def test_review_records_list_every_decision_in_order(document: Path) -> None:
     pipeline.resolve_review(approved.review_id, Approve(reviewer="王小明", reason="已確認"))
 
     assert [
-        (record.review_id, record.reviewer, record.decision) for record in review_log.records()
+        (record.review_id, record.reviewer, record.decision) for record in pipeline.review_records()
     ] == [
         (rejected.review_id, "陳小華", "rejected"),
         (approved.review_id, "王小明", "approved"),
     ]
+
+
+def test_recheck_reports_violations_of_corrected_invoice(document: Path) -> None:
+    pipeline = make_pipeline(FakeModel([raw_output(total=9999)]), InMemoryErp())
+    pending = submit_for_review(pipeline, document)
+    invoice = extracted_invoice(pending)
+
+    assert [violation.rule for violation in pipeline.recheck(invoice)] == ["total"]
+    assert pipeline.recheck(invoice.model_copy(update={"total": Decimal("4410")})) == []
+
+
+@pytest.mark.parametrize("reviewer", ["", "  "], ids=["empty", "blank"])
+@pytest.mark.parametrize("decision_type", [Approve, Reject], ids=["approve", "reject"])
+def test_decision_without_reviewer_is_refused(
+    document: Path, reviewer: str, decision_type: type[Approve] | type[Reject]
+) -> None:
+    erp = InMemoryErp()
+    pipeline = make_pipeline(FakeModel([raw_output(unreadable_fields=["tax"])]), erp)
+    pending = submit_for_review(pipeline, document)
+
+    with pytest.raises(InvalidReviewDecisionError, match="審核人"):
+        pipeline.resolve_review(pending.review_id, decision_type(reviewer=reviewer))
+
+    assert erp.invoices == {}
+    assert pipeline.review_records() == []
+    assert [review.review_id for review in pipeline.pending_reviews()] == [pending.review_id]
 
 
 def test_approving_without_corrections_books_extracted_invoice(document: Path) -> None:

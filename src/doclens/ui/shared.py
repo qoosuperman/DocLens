@@ -1,4 +1,4 @@
-"""各頁共用的流程與審核紀錄。
+"""各頁共用的流程。
 
 Streamlit 每次互動都會重跑整支 script；用 st.cache_resource 快取起來，整個 server 的每一頁
 共用同一條流程、ERP 與審核紀錄。目前只有 in-memory 版，重啟 server 後入帳結果、待審核單據
@@ -17,11 +17,6 @@ from doclens.pipeline.erp import InMemoryErp
 from doclens.pipeline.graph import Pipeline, checkpoint_serde
 from doclens.pipeline.review import InMemoryReviewLog
 from doclens.retry import Backoff
-
-
-@st.cache_resource
-def review_log() -> InMemoryReviewLog:
-    return InMemoryReviewLog()
 
 
 def pipeline(settings: Settings) -> Pipeline:
@@ -52,5 +47,5 @@ def _cached_pipeline(
         erp=InMemoryErp(),
         backoff=backoff,
         checkpointer=InMemorySaver(serde=checkpoint_serde()),
-        review_log=review_log(),
+        review_log=InMemoryReviewLog(),
     )

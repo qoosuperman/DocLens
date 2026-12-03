@@ -1,7 +1,7 @@
 """審核頁：對照原圖修正欄位，核准或退回待審核的單據。
 
-只呼叫流程對外的操作，不包含業務邏輯。修正後的規則檢核用的是核准時流程重新檢核的同一個
-`check_invoice`；仍有違規卻沒附理由的核准，由 `resolve_review` 擋下，這裡只顯示它的訊息。
+只呼叫流程對外的操作，不包含業務邏輯：修正後的規則檢核用 `recheck`；沒填審核人、仍有違規
+卻沒附理由的核准，由 `resolve_review` 擋下，這裡只顯示它的訊息。
 """
 
 from datetime import date
@@ -12,7 +12,7 @@ import streamlit as st
 from pydantic import ValidationError
 
 from doclens.config import Settings
-from doclens.pipeline.graph import Booked, BookingFailed, NeedsReview, Rejected
+from doclens.pipeline.graph import Booked, BookingFailed, NeedsReview, Pipeline, Rejected
 from doclens.pipeline.review import (
     Approve,
     InvalidReviewDecisionError,
@@ -21,7 +21,6 @@ from doclens.pipeline.review import (
 )
 from doclens.schemas.invoice import Invoice
 from doclens.ui import shared
-from doclens.validation.rules import check_invoice
 
 _ITEM_COLUMNS = {
     "description": "品名",
@@ -79,10 +78,10 @@ def _edit_invoice(review: NeedsReview) -> Invoice | None:
         },
         num_rows="dynamic",
         column_config={
-            "品名": st.column_config.TextColumn(),
-            "數量": st.column_config.NumberColumn(),
-            "單價": st.column_config.NumberColumn(),
-            "小計": st.column_config.NumberColumn(),
+            label: st.column_config.TextColumn()
+            if field == "description"
+            else st.column_config.NumberColumn()
+            for field, label in _ITEM_COLUMNS.items()
         },
         key=f"{key}-line_items",
     )
@@ -101,12 +100,12 @@ def _edit_invoice(review: NeedsReview) -> Invoice | None:
                 "buyer_tax_id": buyer_tax_id.strip() or None,
                 "line_items": [
                     {
-                        "description": items["品名"][row],
-                        "quantity": _decimal(items["數量"][row]),
-                        "unit_price": _decimal(items["單價"][row]),
-                        "amount": _decimal(items["小計"][row]),
+                        field: items[label][row]
+                        if field == "description"
+                        else _decimal(items[label][row])
+                        for field, label in _ITEM_COLUMNS.items()
                     }
-                    for row in range(len(items["品名"]))
+                    for row in range(len(items[_ITEM_COLUMNS["description"]]))
                 ],
                 **{field: value.strip() for field, value in amounts.items()},
             }
@@ -118,9 +117,9 @@ def _edit_invoice(review: NeedsReview) -> Invoice | None:
         return None
 
 
-def _show_violations(invoice: Invoice) -> None:
+def _show_violations(pipeline: Pipeline, invoice: Invoice) -> None:
     st.subheader("規則檢核（依目前的欄位）")
-    violations = check_invoice(invoice)
+    violations = pipeline.recheck(invoice)
     if not violations:
         st.success("全部通過")
     for violation in violations:
@@ -165,10 +164,10 @@ def main() -> None:
         st.subheader("擷取出的欄位")
         invoice = _edit_invoice(review)
         if invoice is not None:
-            _show_violations(invoice)
+            _show_violations(pipeline, invoice)
 
         st.subheader("審核決定")
-        reviewer = st.text_input("審核人名稱", key="reviewer").strip()
+        reviewer = st.text_input("審核人名稱", key="reviewer")
         reason = st.text_area("理由（修正後仍有違規時，核准必填）", key=f"{review_id}-reason")
         approve_column, reject_column = st.columns(2)
         decision: Approve | Reject | None = None
@@ -177,9 +176,6 @@ def main() -> None:
         if reject_column.button("退回"):
             decision = Reject(reviewer=reviewer, reason=reason)
         if decision is None:
-            return
-        if not reviewer:
-            st.error("請先填寫審核人名稱")
             return
         try:
             st.session_state["review_result"] = pipeline.resolve_review(review_id, decision)

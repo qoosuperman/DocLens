@@ -124,6 +124,7 @@ class Pipeline:
     ) -> None:
         """`checkpointer` 保存送審時暫停的流程，`serde` 要用 `checkpoint_serde()`。"""
         self._checkpointer = checkpointer
+        self._review_log = review_log
         self._graph = _build_graph(extractor, erp, backoff, checkpointer, review_log)
 
     def submit(self, document: Path) -> Booked | NeedsReview | BookingFailed:
@@ -151,20 +152,22 @@ class Pipeline:
         核准後寫入 ERP 失敗（暫時性錯誤重試用盡，或非暫時性錯誤）時回傳 `BookingFailed`，
         單據回到待審核，不留審核紀錄。
         核准時重新檢核規則。以下情況丟出 `InvalidReviewDecisionError`，單據維持待審核：
-        修正後仍有違規卻沒附理由；擷取失敗卻沒附發票。審核 ID 不存在或已審核過時丟出
-        `ReviewNotFoundError`。
+        沒填審核人；修正後仍有違規卻沒附理由；擷取失敗卻沒附發票。審核 ID 不存在或已審核過時
+        丟出 `ReviewNotFoundError`。
         """
         config = _thread_config(review_id)
         snapshot = self._graph.get_state(config)
         if not snapshot.interrupts:
             raise ReviewNotFoundError(review_id)
+        if not decision.reviewer.strip():
+            raise InvalidReviewDecisionError("必須填寫審核人名稱")
         # 只有空白的理由視同沒填。
         reason = decision.reason.strip() if decision.reason and decision.reason.strip() else None
         if isinstance(decision, Approve):
             invoice = decision.invoice or snapshot.values.get("invoice")
             if invoice is None:
                 raise InvalidReviewDecisionError("擷取失敗，核准必須附上發票")
-            violations = check_invoice(invoice)
+            violations = self.recheck(invoice)
             if violations and reason is None:
                 raise InvalidReviewDecisionError("修正後仍有規則違規，核准必須附上理由")
         else:
@@ -188,6 +191,14 @@ class Pipeline:
         if "__interrupt__" in state:
             return BookingFailed(extraction=state["extraction"], error=state["booking_error"])
         return Booked(erp_id=state["erp_id"], extraction=state["extraction"])
+
+    def recheck(self, invoice: Invoice) -> list[RuleViolation]:
+        """審核時依修正後的發票重新檢核，跟核准時 `resolve_review` 用的是同一套規則。"""
+        return check_invoice(invoice)
+
+    def review_records(self) -> list[ReviewRecord]:
+        """所有審核紀錄，先決定的在前。"""
+        return self._review_log.records()
 
     def pending_reviews(self) -> list[NeedsReview]:
         """所有暫停等待審核的單據，先送審的在前。"""

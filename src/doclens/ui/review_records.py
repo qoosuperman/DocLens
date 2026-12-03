@@ -2,6 +2,7 @@
 
 import streamlit as st
 
+from doclens.config import Settings
 from doclens.ui import shared
 
 
@@ -9,7 +10,7 @@ def main() -> None:
     st.set_page_config(page_title="DocLens 審核紀錄", layout="wide")
     st.title("審核紀錄")
 
-    records = shared.review_log().records()
+    records = shared.pipeline(Settings()).review_records()
     if not records:
         st.info("還沒有審核紀錄。")
         return
