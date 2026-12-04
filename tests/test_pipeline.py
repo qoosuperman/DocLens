@@ -279,6 +279,16 @@ def test_invoice_sent_to_review_is_listed_as_pending(document: Path) -> None:
     ]
 
 
+def test_pending_review_points_to_original_document(document: Path) -> None:
+    pipeline = make_pipeline(FakeModel([raw_output(total=9999)]), InMemoryErp())
+
+    pending = pipeline.submit(document)
+
+    assert isinstance(pending, NeedsReview)
+    assert pending.document == document
+    assert [review.document for review in pipeline.pending_reviews()] == [document]
+
+
 def test_approving_review_books_corrected_invoice(document: Path) -> None:
     fake = FakeModel([raw_output(unreadable_fields=["invoice_number"])])
     erp = InMemoryErp()
@@ -395,6 +405,85 @@ def test_rejection_is_recorded_with_extracted_violations(document: Path) -> None
     assert record.decision == "rejected"
     assert record.reason == "不是本公司的發票"
     assert [violation.rule for violation in record.violations] == ["total"]
+
+
+def test_review_records_list_every_decision_in_order(document: Path) -> None:
+    pipeline = make_pipeline(
+        FakeModel([raw_output(total=9999), raw_output(unreadable_fields=["tax"])]),
+        InMemoryErp(),
+    )
+    approved = submit_for_review(pipeline, document)
+    rejected = submit_for_review(pipeline, document)
+
+    # 決定的順序跟送出的順序相反。
+    pipeline.resolve_review(rejected.review_id, Reject(reviewer="陳小華"))
+    pipeline.resolve_review(approved.review_id, Approve(reviewer="王小明", reason="已確認"))
+
+    assert [
+        (record.review_id, record.reviewer, record.decision) for record in pipeline.review_records()
+    ] == [
+        (rejected.review_id, "陳小華", "rejected"),
+        (approved.review_id, "王小明", "approved"),
+    ]
+
+
+def test_recheck_reports_violations_of_corrected_invoice(document: Path) -> None:
+    pipeline = make_pipeline(FakeModel([raw_output(total=9999)]), InMemoryErp())
+    pending = submit_for_review(pipeline, document)
+    invoice = extracted_invoice(pending)
+
+    assert [violation.rule for violation in pipeline.recheck(invoice)] == ["total"]
+    assert pipeline.recheck(invoice.model_copy(update={"total": Decimal("4410")})) == []
+
+
+@pytest.mark.parametrize("reviewer", ["", "  "], ids=["empty", "blank"])
+@pytest.mark.parametrize("decision_type", [Approve, Reject], ids=["approve", "reject"])
+def test_decision_without_reviewer_is_refused(
+    document: Path, reviewer: str, decision_type: type[Approve] | type[Reject]
+) -> None:
+    erp = InMemoryErp()
+    pipeline = make_pipeline(FakeModel([raw_output(unreadable_fields=["tax"])]), erp)
+    pending = submit_for_review(pipeline, document)
+
+    with pytest.raises(InvalidReviewDecisionError, match="審核人"):
+        pipeline.resolve_review(pending.review_id, decision_type(reviewer=reviewer))
+
+    assert erp.invoices == {}
+    assert pipeline.review_records() == []
+    assert [review.review_id for review in pipeline.pending_reviews()] == [pending.review_id]
+
+
+def test_approval_record_names_the_corrected_invoice(document: Path) -> None:
+    pipeline = make_pipeline(
+        FakeModel([raw_output(unreadable_fields=["invoice_number"])]), InMemoryErp()
+    )
+    pending = submit_for_review(pipeline, document)
+    corrected = extracted_invoice(pending).model_copy(update={"invoice_number": "CD87654321"})
+
+    pipeline.resolve_review(pending.review_id, Approve(reviewer="王小明", invoice=corrected))
+
+    [record] = pipeline.review_records()
+    assert (record.invoice_number, record.seller_tax_id) == ("CD87654321", "22099131")
+
+
+def test_rejection_record_names_the_extracted_invoice(document: Path) -> None:
+    pipeline = make_pipeline(FakeModel([raw_output(total=9999)]), InMemoryErp())
+    pending = submit_for_review(pipeline, document)
+
+    pipeline.resolve_review(pending.review_id, Reject(reviewer="陳小華"))
+
+    [record] = pipeline.review_records()
+    assert (record.invoice_number, record.seller_tax_id) == ("AB12345678", "22099131")
+
+
+def test_rejection_record_of_failed_extraction_names_no_invoice(document: Path) -> None:
+    pipeline = make_pipeline(failed_extraction(), InMemoryErp())
+    pending = submit_for_review(pipeline, document)
+
+    pipeline.resolve_review(pending.review_id, Reject(reviewer="陳小華"))
+
+    [record] = pipeline.review_records()
+    assert (record.invoice_number, record.seller_tax_id) == (None, None)
 
 
 def test_approving_without_corrections_books_extracted_invoice(document: Path) -> None:

@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from doclens.retry import Backoff
@@ -13,6 +15,8 @@ class Settings(BaseSettings):
     backoff_max_retries: int = 3
     backoff_base_delay: float = 1.0
     database_url: str = "postgresql://doclens:doclens@localhost:5432/doclens"
+    # 上傳的原始單據存放處，審核時對照原圖用。
+    upload_dir: Path = Path("data/uploads")
 
     def backoff(self) -> Backoff:
         return Backoff(max_retries=self.backoff_max_retries, base_delay=self.backoff_base_delay)

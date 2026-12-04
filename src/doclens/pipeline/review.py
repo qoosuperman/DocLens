@@ -36,6 +36,9 @@ class ReviewNotFoundError(LookupError):
 
 class ReviewRecord(BaseModel):
     review_id: str
+    # 審核的是哪張發票：核准時取自寫入 ERP 的發票，退回時取自擷取結果；擷取失敗後退回時為 None。
+    invoice_number: str | None
+    seller_tax_id: str | None
     reviewer: str
     decided_at: datetime
     decision: Literal["approved", "rejected"]
@@ -55,3 +58,7 @@ class InMemoryReviewLog:
 
     def get(self, review_id: str) -> ReviewRecord | None:
         return self._records.get(review_id)
+
+    def records(self) -> list[ReviewRecord]:
+        """所有審核紀錄，先決定的在前。"""
+        return list(self._records.values())
