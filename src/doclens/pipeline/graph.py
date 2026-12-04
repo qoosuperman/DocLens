@@ -173,12 +173,12 @@ class Pipeline:
         else:
             invoice = None
             violations = snapshot.values["violations"]
-        reviewed = invoice or snapshot.values.get("invoice")
+        reviewed_invoice = invoice or snapshot.values.get("invoice")
         resolution: _Resolution = {
             "record": ReviewRecord(
                 review_id=review_id,
-                invoice_number=reviewed.invoice_number if reviewed else None,
-                seller_tax_id=reviewed.seller_tax_id if reviewed else None,
+                invoice_number=reviewed_invoice.invoice_number if reviewed_invoice else None,
+                seller_tax_id=reviewed_invoice.seller_tax_id if reviewed_invoice else None,
                 reviewer=decision.reviewer,
                 decided_at=datetime.now(UTC),
                 decision="rejected" if invoice is None else "approved",

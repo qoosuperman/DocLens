@@ -24,6 +24,9 @@ from doclens.ui import shared
 
 # 決定的結果暫存在 session_state 的 key，重跑頁面後顯示。
 _RESULT_KEY = "review_result"
+# 待審核清單選單的 key。有 key 時選單的身分固定，別的分頁新增或審掉單據、清單改變時，
+# 原本選的那張還在清單裡就維持選取，改到一半的欄位不會不見。
+_SELECTED_KEY = "selected_review"
 
 _ITEM_COLUMNS = {
     "description": "品名",
@@ -142,6 +145,11 @@ def main() -> None:
 
     pipeline = shared.pipeline(Settings())
     pending = {review.review_id: review for review in pipeline.pending_reviews()}
+    # 原本選的那張已經不在清單（例如在別的分頁審核過了）：選單會改選第一張，
+    # 這次的點擊或修改不會套用，要讓審核人知道。剛在這個分頁做完決定的那張不算。
+    selected = st.session_state.get(_SELECTED_KEY)
+    if result is None and selected is not None and selected not in pending:
+        st.warning("剛才選的單據已經不在待審核清單（可能已在別的分頁審核），剛才的操作沒有套用。")
     if not pending:
         st.info("目前沒有待審核的單據。")
         return
@@ -150,11 +158,15 @@ def main() -> None:
         review_id: _label(index, review)
         for index, (review_id, review) in enumerate(pending.items(), start=1)
     }
+    # format_func 對已不在清單的審核 ID 不能丟例外：Streamlit 會改用上次的標籤比對，
+    # 標籤只有序號，會對到現在排在同一位置的另一張。回傳 ID 本身就對不上，選單重設到第一張。
     review_id = st.selectbox(
-        f"待審核清單（共 {len(pending)} 張，先送審的在前）",
+        "待審核清單",
         list(pending),
-        format_func=labels.__getitem__,
+        format_func=lambda review_id: labels.get(review_id, review_id),
+        key=_SELECTED_KEY,
     )
+    st.caption(f"共 {len(pending)} 張，先送審的在前")
     review = pending[review_id]
 
     image_column, edit_column = st.columns(2)
