@@ -6,7 +6,7 @@
 
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Any, assert_never
 
 import streamlit as st
 from pydantic import ValidationError
@@ -48,8 +48,10 @@ def _show_result(result: Booked | BookingFailed | Rejected) -> None:
     elif isinstance(result, BookingFailed):
         st.error("寫入 ERP 失敗，單據回到待審核")
         st.text(result.error)
-    else:
+    elif isinstance(result, Rejected):
         st.info("已退回，沒有寫入 ERP")
+    else:
+        assert_never(result)
 
 
 def _decimal(value: Any) -> Decimal | None:
@@ -61,20 +63,26 @@ def _edit_invoice(review: NeedsReview) -> Invoice | None:
     """顯示可編輯的欄位，回傳修正後的發票；格式不符時顯示錯誤並回傳 None。"""
     extracted = review.extraction.invoice if review.extraction else None
     # key 帶審核 ID，換一張單據時欄位會重新帶入那張的擷取結果。
-    key = review.review_id
+    widget_prefix = review.review_id
     invoice_number = st.text_input(
-        "發票號碼", extracted.invoice_number if extracted else "", key=f"{key}-invoice_number"
+        "發票號碼",
+        extracted.invoice_number if extracted else "",
+        key=f"{widget_prefix}-invoice_number",
     )
     invoice_date: date | None = st.date_input(
-        "發票日期", extracted.invoice_date if extracted else None, key=f"{key}-invoice_date"
+        "發票日期",
+        extracted.invoice_date if extracted else None,
+        key=f"{widget_prefix}-invoice_date",
     )
     seller_tax_id = st.text_input(
-        "賣方統編", extracted.seller_tax_id if extracted else "", key=f"{key}-seller_tax_id"
+        "賣方統編",
+        extracted.seller_tax_id if extracted else "",
+        key=f"{widget_prefix}-seller_tax_id",
     )
     buyer_tax_id = st.text_input(
         "買方統編（沒有就留空）",
         (extracted.buyer_tax_id or "") if extracted else "",
-        key=f"{key}-buyer_tax_id",
+        key=f"{widget_prefix}-buyer_tax_id",
     )
     st.caption("品項（可新增、刪除列）")
     # 擷取失敗時先給一列空白：欄位全空時型別會被推斷成數字，品名欄就不能輸入文字。
@@ -92,11 +100,13 @@ def _edit_invoice(review: NeedsReview) -> Invoice | None:
             else st.column_config.NumberColumn()
             for field, label in _ITEM_COLUMNS.items()
         },
-        key=f"{key}-line_items",
+        key=f"{widget_prefix}-line_items",
     )
     amounts = {
         field: st.text_input(
-            label, str(getattr(extracted, field)) if extracted else "", key=f"{key}-{field}"
+            label,
+            str(getattr(extracted, field)) if extracted else "",
+            key=f"{widget_prefix}-{field}",
         )
         for field, label in [("subtotal", "銷售額"), ("tax", "稅額"), ("total", "總計")]
     }
@@ -159,7 +169,8 @@ def main() -> None:
         for index, (review_id, review) in enumerate(pending.items(), start=1)
     }
     # format_func 對已不在清單的審核 ID 不能丟例外：Streamlit 會改用上次的標籤比對，
-    # 標籤只有序號，會對到現在排在同一位置的另一張。回傳 ID 本身就對不上，選單重設到第一張。
+    # 標籤相同的另一張（例如同一位置的另一張擷取失敗單據）就會被選中。回傳 ID 本身就對不上，
+    # 選單重設到第一張。
     review_id = st.selectbox(
         "待審核清單",
         list(pending),
