@@ -2,6 +2,7 @@
 
 import base64
 import io
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,10 @@ _MEDIA_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"
 
 # PDF 轉圖片的倍率，以 PDF 的 72 DPI 為 1；2 倍約 144 DPI，A4 約 1190×1684 像素。
 _PDF_RENDER_SCALE = 2
+# OpenAI 會把圖片縮到長邊 2048 像素內；頁面很大時降低倍率，不轉出模型用不到的解析度。
+_MAX_IMAGE_SIDE = 2048
+# PDFium 不是 thread-safe，Streamlit 每個 session 各跑一條 thread，所有 PDFium 操作共用這把鎖。
+_PDFIUM_LOCK = threading.Lock()
 
 
 class ExtractionError(Exception):
@@ -81,8 +86,8 @@ def _content_parts(document: Path) -> list[ChatCompletionContentPartParam]:
     suffix = document.suffix.lower()
     if suffix == ".pdf":
         # OpenAI Chat Completions 雖然原生支援 PDF 輸入，但準確度明顯比讀圖片差：實測 gpt-4o-mini
-        # 擷取 10 張合成發票，原生 PDF 的欄位正確率約 28%，每頁轉成圖片後約 85%，跟直接上傳 PNG
-        # （86%）相當。所以為了準確度，送出前先把每一頁轉成圖片。整個檔案的所有頁面放進同一則
+        # 擷取 10 張合成發票，原生 PDF 的欄位正確率約 28–45%，每頁轉成圖片後約 85–96%，跟直接
+        # 上傳 PNG 相當。所以為了準確度，送出前先把每一頁轉成圖片。整個檔案的所有頁面放進同一則
         # 訊息，多頁 PDF 就是同一張發票的內容。
         return [_image_part("image/png", page) for page in _pdf_pages_as_png(document)]
     media_type = _MEDIA_TYPES.get(suffix)
@@ -92,16 +97,19 @@ def _content_parts(document: Path) -> list[ChatCompletionContentPartParam]:
 
 
 def _pdf_pages_as_png(document: Path) -> list[bytes]:
-    try:
-        pdf = pdfium.PdfDocument(document)
-    except pdfium.PdfiumError as error:
-        raise ValueError(f"無法讀取 PDF {document.name}：{error}") from error
     pages: list[bytes] = []
-    with pdf:
-        for page in pdf:
-            buffer = io.BytesIO()
-            page.render(scale=_PDF_RENDER_SCALE).to_pil().save(buffer, format="PNG")
-            pages.append(buffer.getvalue())
+    with _PDFIUM_LOCK:
+        try:
+            with pdfium.PdfDocument(document) as pdf:
+                # 填在表單欄位裡的值（沒扁平化的 PDF）要先初始化表單才會畫出來。
+                pdf.init_forms()
+                for page in pdf:
+                    scale = min(_PDF_RENDER_SCALE, _MAX_IMAGE_SIDE / max(page.get_size()))
+                    buffer = io.BytesIO()
+                    page.render(scale=scale).to_pil().save(buffer, format="PNG")
+                    pages.append(buffer.getvalue())
+        except pdfium.PdfiumError as error:
+            raise ValueError(f"無法讀取 PDF {document.name}：{error}") from error
     return pages
 
 

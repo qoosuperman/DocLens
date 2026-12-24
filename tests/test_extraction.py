@@ -245,6 +245,32 @@ def test_pdf_pages_are_sent_as_images_in_one_user_message(tmp_path: Path) -> Non
     assert [page.convert("L").getpixel((0, 0)) for page in pages] == [255, 0]
 
 
+def test_pdf_form_field_values_are_rendered(tmp_path: Path) -> None:
+    # 有些 PDF 的金額、統編放在沒扁平化的表單欄位裡，轉圖片時要畫出來，模型才看得到。
+    pdf = tmp_path / "form.pdf"
+    pdf.write_bytes(_pdf_with_red_form_field())
+    fake = FakeModel([raw_output()])
+
+    extract_invoice(pdf, fake.client(), model="gpt-4o-mini", max_retries=2, backoff=NO_WAIT)
+
+    [page] = [_decode_image(part) for part in fake.requests[0]["messages"][1]["content"]]
+    # 欄位在頁面左下 (10, 10)–(90, 40)，轉圖片後 y 軸向下，取欄位中間一點。
+    width, height = page.size
+    assert page.convert("RGB").getpixel((width // 2, height * 3 // 4)) == (255, 0, 0)
+
+
+def test_large_pdf_pages_are_scaled_down_to_what_the_model_reads(tmp_path: Path) -> None:
+    # OpenAI 會把圖片縮到長邊 2048 像素內，轉得更大只是浪費記憶體與傳輸。
+    pdf = tmp_path / "poster.pdf"
+    Image.new("RGB", (4000, 100), "white").save(pdf)
+    fake = FakeModel([raw_output()])
+
+    extract_invoice(pdf, fake.client(), model="gpt-4o-mini", max_retries=2, backoff=NO_WAIT)
+
+    [page] = [_decode_image(part) for part in fake.requests[0]["messages"][1]["content"]]
+    assert max(page.size) <= 2048
+
+
 def test_unreadable_pdf_is_rejected_before_calling_the_model(tmp_path: Path) -> None:
     pdf = tmp_path / "invoice.pdf"
     pdf.write_bytes(b"not a pdf")
@@ -262,3 +288,32 @@ def _decode_image(part: dict[str, Any]) -> Image.Image:
     url: str = part["image_url"]["url"]
     assert url.startswith(prefix)
     return Image.open(io.BytesIO(base64.b64decode(url.removeprefix(prefix))))
+
+
+def _pdf_with_red_form_field() -> bytes:
+    """100×100 pt 的單頁 PDF，只有一個填了值的文字欄位，欄位外觀是紅色方塊。"""
+    appearance = b"1 0 0 rg 0 0 80 30 re f"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [5 0 R] /Resources << >> >>",
+        b"<< /Fields [5 0 R] >>",
+        b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (total) /V (4410) /Rect [10 10 90 40]"
+        b" /P 3 0 R /F 4 /AP << /N 6 0 R >> >>",
+        b"<< /Type /XObject /Subtype /Form /BBox [0 0 80 30] /Resources << >> /Length "
+        + str(len(appearance)).encode()
+        + b" >>\nstream\n"
+        + appearance
+        + b"\nendstream",
+    ]
+    data = b"%PDF-1.4\n"
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(data))
+        data += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(data)
+    data += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    data += b"".join(f"{offset:010d} 00000 n \n".encode() for offset in offsets)
+    data += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n".encode()
+    data += f"startxref\n{xref}\n%%EOF".encode()
+    return data
