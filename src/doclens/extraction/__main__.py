@@ -1,4 +1,4 @@
-"""擷取一張發票圖片：`python -m doclens.extraction invoice.png`。"""
+"""擷取一張發票：`python -m doclens.extraction invoice.png`（或 PDF）。"""
 
 import argparse
 import sys
@@ -11,8 +11,8 @@ from doclens.extraction.extract import ExtractionError, extract_invoice
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="用 OpenAI 擷取一張發票圖片（PNG/JPG）並印出結果")
-    parser.add_argument("image", type=Path, help="發票圖片路徑")
+    parser = argparse.ArgumentParser(description="用 OpenAI 擷取一張發票（PNG/JPG/PDF）並印出結果")
+    parser.add_argument("image", type=Path, help="發票檔案路徑")
     args = parser.parse_args()
 
     settings = Settings()

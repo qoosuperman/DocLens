@@ -14,7 +14,8 @@ pillow = "^13.0.0"
 instructor = "^1.17.0"
 openai = "^3.3"
 langgraph = "^1.2.24"
-streamlit = "^1.67.0"
+streamlit = {version = "^1.67.0", extras = ["pdf"]}
+pypdfium2 = "^5.16.0"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3"
@@ -32,6 +33,11 @@ select = ["E", "F", "I", "B", "UP"]
 [tool.mypy]
 strict = true
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+# pypdfium2 沒有附型別資訊。
+module = ["pypdfium2"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

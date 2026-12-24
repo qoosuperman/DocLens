@@ -7,6 +7,7 @@ import openai
 import pytest
 from fakes import FakeModel, raw_output
 from langgraph.checkpoint.memory import InMemorySaver
+from PIL import Image
 
 from doclens.extraction.extract import extract_invoice
 from doclens.extraction.schema import ExtractionResult
@@ -107,6 +108,21 @@ def test_each_review_reason_sends_invoice_to_review_without_booking(
     assert isinstance(result, NeedsReview)
     assert [r.code for r in result.reasons] == [reason]
     assert result.extraction is not None
+    assert erp.invoices == {}
+
+
+def test_pdf_with_multiple_invoices_is_sent_to_review_without_booking(tmp_path: Path) -> None:
+    pdf = tmp_path / "invoices.pdf"
+    Image.new("RGB", (40, 20), "white").save(pdf)
+    erp = InMemoryErp()
+
+    result = make_pipeline(FakeModel([raw_output(multiple_invoices_detected=True)]), erp).submit(
+        pdf
+    )
+
+    assert isinstance(result, NeedsReview)
+    assert [r.code for r in result.reasons] == [ReviewReasonCode.UNREADABLE_FIELDS]
+    assert result.document == pdf
     assert erp.invoices == {}
 
 

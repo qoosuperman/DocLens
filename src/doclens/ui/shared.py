@@ -1,4 +1,4 @@
-"""各頁共用的流程。
+"""各頁共用的流程與原始單據顯示。
 
 Streamlit 每次互動都會重跑整支 script；用 st.cache_resource 快取起來，整個 server 的每一頁
 共用同一條流程、ERP 與審核紀錄。目前只有 in-memory 版，重啟 server 後入帳結果、待審核單據
@@ -6,10 +6,13 @@ Streamlit 每次互動都會重跑整支 script；用 st.cache_resource 快取�
 """
 
 from functools import partial
+from pathlib import Path
 
 import openai
 import streamlit as st
 from langgraph.checkpoint.memory import InMemorySaver
+from streamlit.delta_generator import DeltaGenerator
+from streamlit.runtime.uploaded_file_manager import UploadedFile
 
 from doclens.config import Settings
 from doclens.extraction.extract import extract_invoice
@@ -49,3 +52,15 @@ def _cached_pipeline(
         checkpointer=InMemorySaver(serde=checkpoint_serde()),
         review_log=InMemoryReviewLog(),
     )
+
+
+def show_document(
+    container: DeltaGenerator, document: Path | UploadedFile, caption: str | None = None
+) -> None:
+    """顯示原始單據：PDF 用可捲動的 PDF 檢視器顯示所有頁面，圖片直接顯示。"""
+    if Path(document.name).suffix.lower() == ".pdf":
+        if caption:
+            container.caption(caption)
+        container.pdf(document, height=800)
+    else:
+        container.image(str(document) if isinstance(document, Path) else document, caption=caption)

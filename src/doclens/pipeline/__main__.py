@@ -1,4 +1,4 @@
-"""對一張發票跑完處理流程：`python -m doclens.pipeline invoice.png`。"""
+"""對一張發票跑完處理流程：`python -m doclens.pipeline invoice.png`（或 PDF）。"""
 
 import argparse
 from functools import partial
@@ -16,9 +16,9 @@ from doclens.pipeline.review import InMemoryReviewLog
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="對一張發票圖片（PNG/JPG）跑完擷取、規則檢核、送審判斷與入帳，印出結果"
+        description="對一張發票（PNG/JPG/PDF）跑完擷取、規則檢核、送審判斷與入帳，印出結果"
     )
-    parser.add_argument("image", type=Path, help="發票圖片路徑")
+    parser.add_argument("image", type=Path, help="發票檔案路徑")
     args = parser.parse_args()
 
     settings = Settings()

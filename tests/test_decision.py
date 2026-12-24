@@ -6,12 +6,15 @@ from doclens.validation.rules import RuleViolation
 
 
 def extraction(
-    unreadable_fields: list[str] | None = None, instruction_text_detected: bool = False
+    unreadable_fields: list[str] | None = None,
+    instruction_text_detected: bool = False,
+    multiple_invoices_detected: bool = False,
 ) -> ExtractionResult:
     return ExtractionResult.model_validate_json(
         raw_output(
             unreadable_fields=unreadable_fields,
             instruction_text_detected=instruction_text_detected,
+            multiple_invoices_detected=multiple_invoices_detected,
         )
     )
 
@@ -46,6 +49,26 @@ def test_unreadable_fields_are_sent_to_review() -> None:
     assert reason.code is ReviewReasonCode.UNREADABLE_FIELDS
     assert "seller_tax_id" in reason.detail
     assert "total" in reason.detail
+
+
+def test_multiple_invoices_in_one_file_count_as_unreadable_fields() -> None:
+    decision = decide_review(extraction(multiple_invoices_detected=True), [])
+
+    assert decision.needs_review is True
+    [reason] = decision.reasons
+    assert reason.code is ReviewReasonCode.UNREADABLE_FIELDS
+    assert "多張發票" in reason.detail
+
+
+def test_multiple_invoices_and_unreadable_fields_are_one_reason() -> None:
+    decision = decide_review(
+        extraction(unreadable_fields=["total"], multiple_invoices_detected=True), []
+    )
+
+    [reason] = decision.reasons
+    assert reason.code is ReviewReasonCode.UNREADABLE_FIELDS
+    assert "total" in reason.detail
+    assert "多張發票" in reason.detail
 
 
 def test_detected_instruction_text_is_sent_to_review() -> None:

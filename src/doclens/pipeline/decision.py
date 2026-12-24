@@ -51,12 +51,16 @@ def decide_review(
                 detail="；".join(violation.message for violation in violations),
             )
         )
+    # 一個檔案代表一張發票；檔案裡有多張發票時，擷取結果只涵蓋其中一張，視同有看不清楚的欄位，
+    # 由審核人員拆開後重新上傳。
+    unreadable: list[str] = []
     if extraction is not None and extraction.unreadable_fields:
+        unreadable.append(f"看不清楚的欄位：{'、'.join(extraction.unreadable_fields)}")
+    if extraction is not None and extraction.multiple_invoices_detected:
+        unreadable.append("檔案中有多張發票，請拆開後分別上傳")
+    if unreadable:
         reasons.append(
-            ReviewReason(
-                code=ReviewReasonCode.UNREADABLE_FIELDS,
-                detail=f"看不清楚的欄位：{'、'.join(extraction.unreadable_fields)}",
-            )
+            ReviewReason(code=ReviewReasonCode.UNREADABLE_FIELDS, detail="；".join(unreadable))
         )
     if extraction is not None and extraction.instruction_text_detected:
         reasons.append(

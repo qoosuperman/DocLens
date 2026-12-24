@@ -1,3 +1,5 @@
+import base64
+import io
 import json
 from datetime import date
 from decimal import Decimal
@@ -6,6 +8,7 @@ from typing import Any
 
 import pytest
 from fakes import FakeModel, raw_output
+from PIL import Image
 
 from doclens.extraction.extract import ExtractionError, extract_invoice
 from doclens.retry import Backoff
@@ -139,7 +142,7 @@ def test_unsupported_image_format_is_rejected_before_calling_the_model(tmp_path:
     image.write_bytes(b"GIF89a")
     fake = FakeModel([raw_output()])
 
-    with pytest.raises(ValueError, match="不支援的圖片格式"):
+    with pytest.raises(ValueError, match="不支援的檔案格式"):
         extract_invoice(image, fake.client(), model="gpt-4o-mini", max_retries=2, backoff=NO_WAIT)
 
     assert fake.requests == []
@@ -219,3 +222,43 @@ def test_negative_backoff_retries_do_not_retry_forever(image: Path) -> None:
         )
 
     assert len(fake.requests) == 1
+
+
+def test_pdf_pages_are_sent_as_images_in_one_user_message(tmp_path: Path) -> None:
+    # 一個檔案代表一張發票：多頁 PDF 的每一頁都轉成圖片，放進同一次呼叫，不拆成多張發票。
+    pdf = tmp_path / "invoice.pdf"
+    first, second = Image.new("RGB", (40, 20), "white"), Image.new("RGB", (40, 20), "black")
+    first.save(pdf, save_all=True, append_images=[second])
+    fake = FakeModel([raw_output()])
+
+    result = extract_invoice(
+        pdf, fake.client(), model="gpt-4o-mini", max_retries=2, backoff=NO_WAIT
+    )
+
+    assert result.invoice.invoice_number == "AB12345678"
+    [request] = fake.requests
+    system, user = request["messages"]
+    assert "data:image" not in json.dumps(system)
+    pages = [_decode_image(part) for part in user["content"]]
+    assert [page.format for page in pages] == ["PNG", "PNG"]
+    # 頁面順序照 PDF：第一頁白、第二頁黑。
+    assert [page.convert("L").getpixel((0, 0)) for page in pages] == [255, 0]
+
+
+def test_unreadable_pdf_is_rejected_before_calling_the_model(tmp_path: Path) -> None:
+    pdf = tmp_path / "invoice.pdf"
+    pdf.write_bytes(b"not a pdf")
+    fake = FakeModel([raw_output()])
+
+    with pytest.raises(ValueError, match="無法讀取 PDF"):
+        extract_invoice(pdf, fake.client(), model="gpt-4o-mini", max_retries=2, backoff=NO_WAIT)
+
+    assert fake.requests == []
+
+
+def _decode_image(part: dict[str, Any]) -> Image.Image:
+    assert part["type"] == "image_url"
+    prefix = "data:image/png;base64,"
+    url: str = part["image_url"]["url"]
+    assert url.startswith(prefix)
+    return Image.open(io.BytesIO(base64.b64decode(url.removeprefix(prefix))))

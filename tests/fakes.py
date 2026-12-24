@@ -55,6 +55,7 @@ def raw_output(
     *,
     unreadable_fields: list[str] | None = None,
     instruction_text_detected: bool = False,
+    multiple_invoices_detected: bool = False,
     **invoice_overrides: Any,
 ) -> str:
     invoice: dict[str, Any] = {
@@ -76,6 +77,7 @@ def raw_output(
             "invoice": invoice,
             "unreadable_fields": unreadable_fields or [],
             "instruction_text_detected": instruction_text_detected,
+            "multiple_invoices_detected": multiple_invoices_detected,
         },
         ensure_ascii=False,
     )

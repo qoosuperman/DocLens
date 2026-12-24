@@ -1,4 +1,4 @@
-"""上傳頁：上傳一張發票，顯示原圖與處理結果。
+"""上傳頁：上傳一張發票（圖片或 PDF），顯示原始單據與處理結果。
 
 啟動：`streamlit run src/doclens/ui/app.py`。只呼叫流程對外的操作，不包含業務邏輯。
 """
@@ -18,7 +18,7 @@ from doclens.ui import shared
 def _submit(
     pipeline: Pipeline, upload_dir: Path, name: str, content: bytes
 ) -> Booked | NeedsReview | BookingFailed:
-    # `submit` 吃檔案路徑，並依副檔名判斷圖片格式，所以存成同副檔名的檔案。
+    # `submit` 吃檔案路徑，並依副檔名判斷檔案格式，所以存成同副檔名的檔案。
     # 審核頁要對照原圖，所以存進上傳目錄，不用暫存檔。
     upload_dir.mkdir(parents=True, exist_ok=True)
     # 存絕對路徑：流程會記住這個路徑，換了工作目錄也要找得到原圖。
@@ -70,7 +70,7 @@ def main() -> None:
         st.error("沒有設定 OPENAI_API_KEY，請寫進 .env 後重新啟動。")
         st.stop()
 
-    uploaded = st.file_uploader("發票圖片（PNG/JPG）", type=["png", "jpg", "jpeg"])
+    uploaded = st.file_uploader("發票（PNG/JPG/PDF）", type=["png", "jpg", "jpeg", "pdf"])
     if uploaded is None:
         return
 
@@ -90,10 +90,14 @@ def main() -> None:
         except openai.APIError as error:
             st.error(f"呼叫 OpenAI 失敗：{error}")
             return
+        except ValueError as error:
+            # 例如 PDF 壞掉、讀不出頁面。
+            st.error(str(error))
+            return
     result = results[uploaded.file_id]
 
     image_column, result_column = st.columns(2)
-    image_column.image(uploaded, caption=uploaded.name)
+    shared.show_document(image_column, uploaded, caption=uploaded.name)
     with result_column:
         if isinstance(result, Booked):
             st.success(f"已入帳，ERP 單號 {result.erp_id}")
