@@ -2729,6 +2729,38 @@ files = [
 windows-terminal = ["colorama (>=0.4.6)"]
 
 [[package]]
+name = "pypdfium2"
+version = "5.16.0"
+description = "Python bindings to PDFium"
+optional = false
+python-versions = ">=3.6"
+files = [
+    {file = "pypdfium2-5.16.0-py3-none-android_23_arm64_v8a.whl", hash = "sha256:748d6fcfe242b4cd71c4997fc1daf6c5027eff87b04523b58cffef781f1edba6"},
+    {file = "pypdfium2-5.16.0-py3-none-android_23_armeabi_v7a.whl", hash = "sha256:9aad6b7a88d6ab2fc29aab5d077fa0be8a971d073b26353081cb8887d56a7b7c"},
+    {file = "pypdfium2-5.16.0-py3-none-macosx_13_0_arm64.whl", hash = "sha256:c5da8b7dda11331208dc5678f06184ed87444078dd3cdc9830aa56c4f9c427cc"},
+    {file = "pypdfium2-5.16.0-py3-none-macosx_13_0_x86_64.whl", hash = "sha256:65aeda7bb1baa9b445b4a5e0312ad2e753f0d0b54f3a44628f7fdbf7c2b1cdd1"},
+    {file = "pypdfium2-5.16.0-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:eed3dcd8ca89a4333ba55900ff3ffa69489a09baf36a508828754b1f913134a9"},
+    {file = "pypdfium2-5.16.0-py3-none-manylinux_2_17_armv7l.manylinux2014_armv7l.whl", hash = "sha256:ae325bc581396903aa081fd4e96a4564bd48bbf59b3927cd6827dc3762dc40b4"},
+    {file = "pypdfium2-5.16.0-py3-none-manylinux_2_17_i686.manylinux2014_i686.whl", hash = "sha256:ac16aaea19c01a79da39dae2cab5445d6bdcb137ee394f9741d2acdfbd67690e"},
+    {file = "pypdfium2-5.16.0-py3-none-manylinux_2_17_ppc64le.manylinux2014_ppc64le.whl", hash = "sha256:f5c352bde326663be6b7189b4b6dd29b78f33aa1ebba81e88c5e1c7b397d9377"},
+    {file = "pypdfium2-5.16.0-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:0e3db86fab2a61f32fee081bad893fd7935bf2ff48f1dadd4d38d53d27058e75"},
+    {file = "pypdfium2-5.16.0-py3-none-manylinux_2_27_s390x.manylinux_2_28_s390x.whl", hash = "sha256:12de4d79191b6757d6e5c67f0f7d7e757ae53c1c72b32baffaa62d294ea40a38"},
+    {file = "pypdfium2-5.16.0-py3-none-manylinux_2_34_riscv64.manylinux_2_39_riscv64.whl", hash = "sha256:7b19f4190677034d9fe1f52b8d33f23fef8f770a90a61da621ad2cd7853253e8"},
+    {file = "pypdfium2-5.16.0-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:8abf568084614a8607d5efd60d313a894a693ad2e7de53c9e09c30deb9e4d1e8"},
+    {file = "pypdfium2-5.16.0-py3-none-musllinux_1_2_armv7l.whl", hash = "sha256:bb6336bf8d28dc1ab1e34af470256c3bc4e592bc78d00e8ca643b296410f7e68"},
+    {file = "pypdfium2-5.16.0-py3-none-musllinux_1_2_i686.whl", hash = "sha256:5a27a4cc9d8553d3da0da5cd6c786cba306adf2fa860df3136a33d13d445b7af"},
+    {file = "pypdfium2-5.16.0-py3-none-musllinux_1_2_ppc64le.whl", hash = "sha256:3650265a591f789e2ba80450f90f482db95bc9cf3aa8f1b77233f156e9276d75"},
+    {file = "pypdfium2-5.16.0-py3-none-musllinux_1_2_riscv64.whl", hash = "sha256:1f5924b841177275014fd0aa3f526a9cde049892fc0b85b332be0a83e0596edc"},
+    {file = "pypdfium2-5.16.0-py3-none-musllinux_1_2_s390x.whl", hash = "sha256:6a07acb108be09754c60dfb4738a0f9a94a171f3f0d71d440c016bc7cd003df9"},
+    {file = "pypdfium2-5.16.0-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:5a3d3dc7d80cec6fe947b6dbdb1f69c3fede10901b710f328d8049b3d3f8dc10"},
+    {file = "pypdfium2-5.16.0-py3-none-pyemscripten_2026_0_wasm32.whl", hash = "sha256:e330a6681cb0720e765df376dd734e5840e29d84af826cfae19384c089e68fa6"},
+    {file = "pypdfium2-5.16.0-py3-none-win32.whl", hash = "sha256:4e2467f514f3bf50273514f99430efcb743c2c6322c60aeb2e415f90782b7e28"},
+    {file = "pypdfium2-5.16.0-py3-none-win_amd64.whl", hash = "sha256:20b6c37a2e88c2f8a446f4c64fa782fb55851202026bff743583be7ea7be47dc"},
+    {file = "pypdfium2-5.16.0-py3-none-win_arm64.whl", hash = "sha256:b16e74ee74b5390c96d446d8cb56ebb4f7056c4755ec4ea6a16e637515a21e59"},
+    {file = "pypdfium2-5.16.0.tar.gz", hash = "sha256:01e75d8135831372b9dbce0ca35800d9782771a1197778f74ccbc72a9084c552"},
+]
+
+[[package]]
 name = "pytest"
 version = "8.4.2"
 description = "pytest: simple powerful testing with Python"
@@ -3270,13 +3302,13 @@ full = ["httpx (>=0.27.0,<0.29.0)", "httpx2 (>=2.0.0)", "itsdangerous", "jinja2"
 
 [[package]]
 name = "streamlit"
-version = "1.67.0"
-description = "A faster way to build and share data apps"
+version = "1.68.0"
+description = "The agent-native framework for data apps and dashboards"
 optional = false
 python-versions = ">=3.11"
 files = [
-    {file = "streamlit-1.67.0-py3-none-any.whl", hash = "sha256:f29da87c443bfbdfc52738616e3d65745d438e718da8faf69e2be0da1e52ce64"},
-    {file = "streamlit-1.67.0.tar.gz", hash = "sha256:58159dae1199212250bfa5fbba0740996129003266c2c37d465151ef76c48f3b"},
+    {file = "streamlit-1.68.0-py3-none-any.whl", hash = "sha256:b2948b95574fcd2b70471b81d2fbade50ee1a5b56aefb914516940207b775381"},
+    {file = "streamlit-1.68.0.tar.gz", hash = "sha256:c8801d954f35dc7428bfa6caf19f341b90e0646862da6bfd12e94144f0b2ba59"},
 ]
 
 [package.dependencies]
@@ -3294,6 +3326,7 @@ pydeck = ">=0.8.0b4,<1"
 python-multipart = ">=0.0.10,<1"
 requests = ">=2.27,<3"
 starlette = ">=0.46.0,<2"
+streamlit-pdf = {version = ">=2.1.0", optional = true, markers = "extra == \"pdf\""}
 typing-extensions = ">=4.10.0,<5"
 uvicorn = ">=0.30.0,<1"
 watchdog = {version = ">=2.1.5,<8", markers = "platform_system != \"Darwin\""}
@@ -3307,6 +3340,21 @@ pdf = ["streamlit-pdf (>=2.1.0)"]
 performance = ["httptools (>=0.6.3)", "orjson (>=3.5.0)", "uvloop (>=0.15.2)"]
 snowflake = ["snowflake-connector-python (>=3.3.0)", "snowflake-snowpark-python[modin] (>=1.17.0)"]
 sql = ["SQLAlchemy (>=2.0.0)"]
+
+[[package]]
+name = "streamlit-pdf"
+version = "2.1.0"
+description = "A Streamlit component for viewing PDF files"
+optional = false
+python-versions = ">=3.9"
+files = [
+    {file = "streamlit_pdf-2.1.0-py3-none-any.whl", hash = "sha256:a5ba2e19571abab0254d5296499fa0fc508f1e66e6a2b3bb13e167037410067e"},
+    {file = "streamlit_pdf-2.1.0.tar.gz", hash = "sha256:2e2a79140335087517e83b024277750fb910d61fd24052d886c0def4f856fc2d"},
+]
+
+[package.extras]
+devel = ["playwright (==1.49.*)", "pytest (==7.4.0)", "pytest-playwright-snapshot (==1.0)", "pytest-rerunfailures (==12.0)", "requests (==2.31.0)", "wheel"]
+with-streamlit = ["streamlit (>=1.51.0)"]
 
 [[package]]
 name = "tenacity"
@@ -4209,4 +4257,4 @@ cffi = ["cffi (>=1.17,<2.0)", "cffi (>=2.0.0b)"]
 [metadata]
 lock-version = "2.0"
 python-versions = "^3.12"
-content-hash = "d493674d811451c3f6abad70159dbec42933b42114893d9e2d5a954cbe785c77"
+content-hash = "4548c353d846c2468ce0b49745490a448d848d487c354272074aa46caecf2d6d"

@@ -182,7 +182,7 @@ def main() -> None:
 
     image_column, edit_column = st.columns(2)
     if review.document.exists():
-        image_column.image(str(review.document))
+        shared.show_document(image_column, review.document)
     else:
         image_column.warning(f"找不到原始單據：{review.document}")
     with edit_column:
